@@ -32,7 +32,7 @@ teiin は、定員のある集まりのキャンセル待ち付き参加表。�
 ## ブランチと PR
 
 - GitHub Flow。ブランチは `main` から `<種類>/<番号>-<名前>`（種類は `feat`・`fix`・`chore`・`docs`・`refactor`・`test`）で切り、PR で `main` へ squash で入れる。
-- PR は skill `pr` で出す。push すると pre-push のフックが品質ゲート（`pnpm gate`）を回す。
+- 変更を終えたらコミットし、追加の指示を待たずに skill `pr` で PR を出す。pre-push フックで `pnpm gate` が走る。
 - マージは人が押す。エージェントは PR の URL を渡して止まる（フックが止める）。
 - コミットメッセージ・PR・issue は日本語で書く。
 

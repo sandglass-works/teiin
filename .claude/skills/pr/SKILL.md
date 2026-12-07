@@ -28,7 +28,7 @@ git push -u origin HEAD
 ```
 
 pre-push のフックが品質ゲート（`pnpm gate`）を回す（API のテストに Docker が要る）。落ちたら、出たログを読んで直し、push し直す。
-最新の `main` と食い違っていれば `git rebase origin/main` してから push する。
+`main` と衝突していれば `git rebase origin/main` してから push する（衝突が無ければ追従は要らない。merge queue が最新の `main` と合わせて確かめる）。
 
 ## 4. PR を作る
 
@@ -64,7 +64,7 @@ gh issue comment <番号> --body-file <一時ファイル>
 ## 7. ここで止まる
 
 マージはしない（フックと settings の deny で塞いである）。
-「**ここで止まります。<PR の URL> のレビューとマージ（Squash and merge）をお願いします。**」と書いて終える。
+「**ここで止まります。<PR の URL> のレビューと、merge queue への投入（Merge when ready）をお願いします。**」と書いて終える。
 
 マージされた worktree とブランチは、本体のクローンでの `git pull` の後と、次の `pnpm wt:new` の前に自動で片づく（`pnpm wt:prune`）。
 自分で片づけるなら `pnpm dev:stop` の後に、本体のクローンへ移って `pnpm wt:rm <名前>`（worktree の中からは断られる）。プロセスや未コミットの変更が残っていて消せなければ、理由を書いて残す。
