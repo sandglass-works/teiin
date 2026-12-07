@@ -2,7 +2,7 @@
 # 画面のイメージ（`docker compose --profile app up --build` で使う）。文脈はリポジトリの頂点（lockfile がそこにあるため）。
 # Alpine にしない: package.json の devEngines.runtime で pnpm が入れる Node は glibc 向けで、musl では起動できない。
 FROM node:26-slim AS build
-RUN corepack enable
+RUN npm install --global corepack@0.37.0 && corepack enable
 WORKDIR /src
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY frontend/package.json frontend/
