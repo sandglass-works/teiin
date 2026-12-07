@@ -2,6 +2,7 @@
 
 GitHub の画面か API でしか持てない設定の記録。**この表が正**で、変えたら同じ PR でこの表も直す。
 今の値は `gh api repos/{owner}/{repo}` と `gh api repos/{owner}/{repo}/branches/main/protection` で読める。
+リポジトリを別の所有者へ移すと、Secret scanning・push protection と CodeQL の default setup が外れる。移した後はこの表と見比べて戻す。
 
 ## ブランチの流れ
 
