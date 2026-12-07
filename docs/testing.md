@@ -49,6 +49,6 @@ E2E を品質ゲートに入れない理由（実測: 3本で約 18 秒。API �
 
 ## 決めたこと
 
-- **道具の TypeScript は 6.0。** 7.0（Go 実装）には従来の JS API が無く、typescript-eslint と走査テストの土台が動かない。画面は 7.0。
+- **型検査は TypeScript 7.0。** typescript-eslint と走査テストは構文木を扱うために TypeScript 6 の JS API を使う。
 - **lint-staged は `--no-stash` で回す。** 既定では退避を `git stash` に積むが、stash は全 worktree で共有している。
 - **テストのメソッド名は日本語。** Error Prone の UnicodeInCode はテストのコンパイルだけで外している。

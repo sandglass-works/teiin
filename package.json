@@ -43,8 +43,9 @@
     "lint-staged": "17.6.3",
     "openapi-typescript": "7.13.0",
     "prettier": "3.10.2",
-    "typescript": "7.0.2",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
     "typescript-eslint": "8.74.0",
+    "typescript7": "npm:typescript@7.0.2",
     "unbash": "6.0.5",
     "vitest": "5.1.2"
   },

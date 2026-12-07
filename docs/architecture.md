@@ -68,7 +68,7 @@ API のコード ──springdoc──> /api/openapi.json ──OpenApiSpecTests
 
 - API を変えたら `pnpm api:types` で、`openapi.json` と `schema.d.ts` を書き直してコミットする。契約の変更が PR の差分に載る。
 - ずれは品質ゲートで落ちる: API と `openapi.json` は `OpenApiSpecTests`（api:check）、`openapi.json` と `schema.d.ts` は `tests/api-types.test.ts`（test）。
-- 型を作る openapi-typescript は TypeScript の JS API を使うので、画面（TypeScript 7）ではなく道具（TypeScript 6）の側に置く（`scripts/api-types.ts`）。
+- 型生成はルートの `scripts/api-types.ts` で行う。openapi-typescript は TypeScript 6 の JS API で型の構文木を作る。
 - 画面は `api.GET(...)` などを `call()` で包んで呼ぶ（`frontend/src/api/client.ts`）。失敗は `ApiError`（状態コードと ProblemDetail。届かなければ状態コード 0）で投げる。
 
 ### URL
@@ -107,5 +107,5 @@ API のコード ──springdoc──> /api/openapi.json ──OpenApiSpecTests
 
 ## 道具が2種類ある理由
 
-リポジトリの道具（フック・スクリプト・走査テスト）は TypeScript 6.0 と ESLint、画面は TypeScript 7 と oxlint で見る。
-道具の走査テストは TypeScript の JS API（構文木）を使うが、7.0 には従来の JS API が無い。画面は公式の雛形に合わせて速い方を使う。
+リポジトリの道具と画面の型検査には TypeScript 7 の `tsc` を使う。lint は道具が ESLint、画面が oxlint。
+ルートでは TypeScript 7 を `typescript7` の別名で入れ、`typescript` には互換パッケージ `@typescript/typescript6` を割り当てる。これで typescript-eslint、OpenAPI の型生成、走査テストは `typescript` から TypeScript 6 の JS API を読み込める。
