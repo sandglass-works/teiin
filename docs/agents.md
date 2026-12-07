@@ -50,5 +50,5 @@ Codex には WorktreeCreate のフックが無いので、worktree は `pnpm wt:
 ## 人がやること
 
 - Codex で、このリポジトリの hook を信頼する（Codex の `/hooks`）。`.codex/hooks.json` を変えない限り1回でよい。
-- PR のレビューとマージ（Squash and merge）。
+- PR のレビューと、merge queue への投入（Merge when ready）。
 - DB コンテナを止める・作り直すとき。
