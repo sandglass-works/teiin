@@ -4,7 +4,8 @@
  * 一度コミットした鍵は履歴に残る。public なリポジトリなので、push した時点で誰でも読める。
  * GitHub の push protection もあるが、push の前のゲート（`pnpm test`）で落として手元で直せるようにする。
  *
- * 見るのは形の決まった鍵（サービスの接頭辞を持つもの）・秘密鍵のブロック・接続文字列に埋まったパスワードだけ。
+ * 見るのは形の決まった鍵（サービスの接頭辞を持つもの）・秘密鍵のブロック・接続文字列に埋まったパスワードと、
+ * 鍵ではないがアカウントを特定できるアカウント ID（それを入れる名前に続くものだけ）。
  * 乱雑さで広く拾うとハッシュや lockfile で誤検知し、「落ちたら除外を足す」運用になって検知が死ぬ。
  * 新しい外部サービスを使い始めたら、その接頭辞を `SECRET_PATTERNS` に足す。
  */
@@ -26,6 +27,11 @@ const SECRET_PATTERNS: readonly { name: string; re: RegExp; requireDigit?: true 
   { name: "Slack のトークン", re: /\bxox[abprs]-[A-Za-z0-9-]{12,}/ },
   { name: "Google の API キー", re: /\bAIza[0-9A-Za-z_-]{35}\b/ },
   { name: "秘密鍵のブロック", re: /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----/ },
+  // 鍵ではないが、どのアカウントで動かしているかを特定できる。32桁の16進はハッシュにも多いので、名前に続くものだけを拾う。
+  {
+    name: "クラウドのアカウント ID",
+    re: /(?:account_id|accountId|ACCOUNT_ID)["']?\s*[:=]\s*["']?[0-9a-fA-F]{32}(?![0-9a-fA-F])/,
+  },
 ];
 
 /** 接続文字列のパスワード部。12文字以上で英字と数字が混ざるもの（生成された実物）だけを拾う。 */
@@ -67,6 +73,9 @@ describe("鍵らしき文字列をコミットしない", () => {
       "AIza" + "g4".repeat(17) + "h",
       "-----BEGIN RSA " + "PRIVATE KEY-----",
       "postgres://owner:Ab12Cd34Ef56" + "@db.example.com/app",
+      "CLOUDFLARE_ACCOUNT_ID=" + "a1".repeat(16),
+      'account_id = "' + "0f".repeat(16) + '"',
+      '"accountId": "' + "9E".repeat(16) + '"',
     ]) {
       expect(one(sample), sample.slice(0, 12)).toHaveLength(1);
     }
@@ -75,6 +84,9 @@ describe("鍵らしき文字列をコミットしない", () => {
       'const SECRET = "sk-fixture-must-never-be-printed"',
       "postgres://postgres:postgres@localhost:5432/app",
       "postgres://u:${DATABASE_PASSWORD}@db.example.com/app",
+      "integrity: " + "ab".repeat(16),
+      "CLOUDFLARE_ACCOUNT_ID=xxx",
+      "accountId: " + "c4".repeat(20),
     ]) {
       expect(one(allowed), allowed).toEqual([]);
     }
@@ -83,7 +95,7 @@ describe("鍵らしき文字列をコミットしない", () => {
   it("コード・設定・ドキュメントに鍵が無い", () => {
     expect(
       secretOffenders(files),
-      "鍵らしき文字列がコミット対象に入っている。値は手元の .env に置く。コミットしてしまったら、まず鍵を失効させて発行し直す（履歴からは消せない。docs/public-repo.md）",
+      "鍵らしき文字列かアカウント ID がコミット対象に入っている。値は手元の .env に置く。鍵をコミットしてしまったら、まず鍵を失効させて発行し直す（履歴からは消せない。docs/public-repo.md）",
     ).toEqual([]);
   });
 });
