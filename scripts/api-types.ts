@@ -8,8 +8,7 @@
  *   API ↔ openapi.json     … backend の OpenApiSpecTests（api:check）
  *   openapi.json ↔ 型      … tests/api-types.test.ts（test）。どちらも品質ゲートで落ちる
  *
- * 型を作る openapi-typescript は TypeScript の JS API を使うので、画面（TypeScript 7。JS API が無い）ではなく
- * リポジトリの道具（TypeScript 6）の側に置く。
+ * openapi-typescript は、ルートの `typescript` が提供する TypeScript 6 の JS API で型を作る。
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
