@@ -3,7 +3,7 @@
 # worktree を**使える状態にする**。`pnpm wt:setup [<worktree のパス>]`。冪等。
 #
 #   1. `pnpm install --frozen-lockfile`（Node は package.json の devEngines.runtime で入る。husky が git のフックを用意する）
-#   2. git のフック（push 前の品質ゲート）がこの worktree で動くことを確かめる
+#   2. git のフック（commit 前の lint-staged）がこの worktree で動くことを確かめる
 #   3. .env（env-init.sh。空いている画面と API のポートと、この worktree 専用の database）
 #   4. database: DB コンテナが動いていれば、この worktree の database を空で作る（表は API の起動時に Flyway が作る）
 #
@@ -38,8 +38,8 @@ case "$hooks_path" in
   /*) hooks=$hooks_path ;;
   ?*) hooks="$DIR/$hooks_path" ;;
 esac
-if [ ! -x "$hooks/pre-push" ]; then
-  say "push 前のフック（${hooks}/pre-push）が無い。\`pnpm install\` で husky が用意するはず。用意できるまで push しない"
+if [ ! -x "$hooks/pre-commit" ]; then
+  say "commit 前のフック（${hooks}/pre-commit）が無い。\`pnpm install\` で husky が用意するはず。用意できるまでコミットしない"
   exit 1
 fi
 
