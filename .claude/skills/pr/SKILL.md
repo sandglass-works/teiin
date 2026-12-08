@@ -1,6 +1,6 @@
 ---
 name: pr
-description: PR を出すときの台本。実装を終えて「PR を出して」と頼まれたら、または自分で PR を作る前に必ず使う。品質ゲート → push → PR → CI → issue へのコメントまで。マージは人
+description: PR を出すときの台本。実装を終えて「PR を出して」と頼まれたら、または自分で PR を作る前に必ず使う。push → PR → CI → issue へのコメントまで。マージは人
 argument-hint: <issue 番号（省略時はブランチ名から取る）>
 ---
 
@@ -27,7 +27,7 @@ git diff --stat origin/main...HEAD
 git push -u origin HEAD
 ```
 
-pre-push のフックが品質ゲート（`pnpm gate`）を回す（API のテストに Docker が要る）。落ちたら、出たログを読んで直し、push し直す。
+push では品質ゲートは回らない。PR の CI（`quality-gate`）が回す。手元で先に確かめたいときだけ `pnpm gate`（API のテストに Docker が要る）。
 `main` と衝突していれば `git rebase origin/main` してから push する（衝突が無ければ追従は要らない。merge queue が最新の `main` と合わせて確かめる）。
 
 ## 4. PR を作る

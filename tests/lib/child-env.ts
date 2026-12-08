@@ -5,7 +5,7 @@
  *   手元のシェルやエージェントのセッションの env は、`pnpm test` → vitest → テストが起こす子プロセスまで
  *   そのまま引き継がれる。フックの挙動を変える env（`CLAUDE_PROJECT_DIR`・`HOOK_CLIENT`）や、
  *   git のフックが入れるリポジトリ指定（`GIT_DIR` など）が混ざると、テストの結果が実行した人の環境で変わる。
- *   push の前のゲート（git のフック）から走ると `GIT_DIR` が入り、テストが一時ディレクトリで叩いた git が
+ *   たとえば git のフックから走ると `GIT_DIR` が入り、テストが一時ディレクトリで叩いた git が
  *   このリポジトリに当たる。
  *
  * 規約（tests/child-process.test.ts が見張る）:

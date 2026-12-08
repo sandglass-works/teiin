@@ -33,7 +33,7 @@
 
 | 何を                                                                         | どこで                                                                    |
 | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| 形の決まった鍵（サービスの接頭辞を持つもの）・秘密鍵・接続文字列のパスワード | `tests/no-committed-secrets.test.ts`（push の前と CI）                    |
+| 形の決まった鍵（サービスの接頭辞を持つもの）・秘密鍵・接続文字列のパスワード | `tests/no-committed-secrets.test.ts`（CI）                                |
 | アカウント ID を入れる名前に続く32桁の16進                                   | `tests/no-committed-secrets.test.ts`                                      |
 | ユーザー名の入った絶対パス・ホームの下のフォルダ構成                         | `tests/no-local-absolute-paths.test.ts`                                   |
 | example 以外のドメインのメールアドレス                                       | `tests/no-personal-info.test.ts`                                          |
