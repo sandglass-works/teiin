@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from "react";
+import { Button } from "./Button.tsx";
 import { FAILURE_LOOK, type Failure } from "./failure.ts";
 
 /** 線で描くアイコン（24×24）。読み上げには出さない（意味はボタンや欄の名前で持つ）。 */
@@ -183,18 +184,20 @@ export function CopyLink({ link, kind }: { link: string; kind: "event" | "entry"
       setState("failed");
     }
   };
-  const { Mark, tone, message } = {
-    idle: { Mark: CopyIcon, tone: "bg-white text-slate-700", message: "" },
-    copying: { Mark: Spinner, tone: "bg-slate-100 text-slate-600", message: "コピー中" },
-    copied: { Mark: CheckIcon, tone: "bg-emerald-100 text-emerald-800", message: "コピーしました" },
-    failed: { Mark: RetryIcon, tone: "bg-rose-50 text-rose-700", message: "選択したリンクをコピーしてください" },
-  }[state];
+  const { Mark, tone, message } = (
+    {
+      idle: { Mark: CopyIcon, tone: "secondary", message: "" },
+      copying: { Mark: Spinner, tone: "secondary", message: "コピー中" },
+      copied: { Mark: CheckIcon, tone: "success", message: "コピーしました" },
+      failed: { Mark: RetryIcon, tone: "failed", message: "選択したリンクをコピーしてください" },
+    } as const
+  )[state];
 
   return (
     <div className={privateLink ? "rounded-2xl border border-slate-300 bg-slate-50 p-4" : ""}>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <LinkMark className="size-5 shrink-0 text-slate-600" />
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-w-0 flex-[1_1_5rem] flex-col">
           <label htmlFor={id} className="text-sm font-bold text-slate-800">
             {label}
           </label>
@@ -205,18 +208,12 @@ export function CopyLink({ link, kind }: { link: string; kind: "event" | "entry"
             value={link}
             aria-describedby={privateLink ? `${id}-notice` : undefined}
             onFocus={(e) => e.currentTarget.select()}
-            className="w-full truncate rounded-sm bg-transparent py-1 text-sm text-slate-600 focus-visible:outline-2 focus-visible:outline-sky-700"
+            className="w-full truncate rounded-sm bg-transparent py-1 text-sm text-slate-600 focus-visible:outline-2 focus-visible:outline-focus"
           />
         </div>
-        <button
-          type="button"
-          onClick={copy}
-          disabled={state === "copying"}
-          aria-label={`${label}をコピー`}
-          className={`grid size-11 shrink-0 place-items-center rounded-xl border border-current/25 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700 ${tone}`}
-        >
+        <Button icon tone={tone} onClick={copy} busy={state === "copying"} aria-label={`${label}をコピー`}>
           <Mark className="size-5" />
-        </button>
+        </Button>
       </div>
       {privateLink && (
         <p id={`${id}-notice`} className="mt-2 text-sm text-slate-700">
@@ -243,7 +240,7 @@ export function FailureNote({ failure }: { failure: Failure }) {
 /** 処理中の輪。 */
 export function Spinner({ className }: { className: string }) {
   return (
-    <Icon className={`animate-spin ${className}`}>
+    <Icon className={`motion-safe:animate-spin ${className}`}>
       <path d="M21 12a9 9 0 1 1-9-9" />
     </Icon>
   );

@@ -1,5 +1,6 @@
 import { useRevalidator, useRouteError } from "react-router";
 import { classify, FAILURE_LOOK } from "./failure.ts";
+import { Button } from "./Button.tsx";
 import PageHeading from "./PageHeading.tsx";
 import { FailureIcon, RetryIcon } from "./ui.tsx";
 
@@ -16,16 +17,13 @@ export default function ErrorPage() {
         <FailureIcon failure={failure} className="size-10" />
       </div>
       <PageHeading title={look.heading} className="text-xl font-bold" />
-      {failure !== "not-found" && (
-        <button
-          type="button"
-          aria-label="もう一度読み込む"
-          disabled={retrying}
-          onClick={() => void revalidator.revalidate()}
-          className="grid size-14 place-items-center rounded-full bg-sky-600 text-white shadow active:scale-95 disabled:bg-slate-300"
-        >
-          <RetryIcon className={`size-7 ${retrying ? "animate-spin" : ""}`} />
-        </button>
+      {failure === "not-found" ? (
+        <p>受け取ったリンクを確認してください。</p>
+      ) : (
+        <Button busy={retrying} onClick={() => void revalidator.revalidate()}>
+          <RetryIcon className={`size-7 ${retrying ? "motion-safe:animate-spin" : ""}`} />
+          もう一度読み込む
+        </Button>
       )}
     </main>
   );

@@ -72,9 +72,9 @@ afterEach(() => {
 describe("募集を作る", () => {
   const fill = () => {
     fireEvent.change(screen.getByLabelText("題"), { target: { value: "フットサル" } });
-    fireEvent.change(screen.getByLabelText("日時"), { target: { value: "2026-12-05T14:00" } });
+    fireEvent.change(screen.getByLabelText("日時（日本時間）"), { target: { value: "2026-12-05T14:00" } });
     fireEvent.change(screen.getByLabelText("場所"), { target: { value: "市民体育館" } });
-    fireEvent.change(screen.getByLabelText("定員"), { target: { value: "8" } });
+    fireEvent.change(screen.getByLabelText("定員（人）"), { target: { value: "8" } });
   };
 
   it("題・日時（日本時間）・場所・定員を送り、作れたら参加表へ移る", async () => {
@@ -150,6 +150,22 @@ describe("募集を作る", () => {
         .map(async ([r]) => ((await r.clone().json()) as { requestId: string }).requestId),
     );
     expect(second).toBe(first);
+  });
+
+  it("API の400で場所を指し示し、入力値を残して修正できる", async () => {
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ type: "about:blank", title: "Bad Request", status: 400, fields: ["place"] }, { status: 400 }),
+    );
+    open("/");
+    fill();
+    fireEvent.click(screen.getByRole("button", { name: "作る" }));
+    const input = screen.getByLabelText<HTMLInputElement>("場所");
+    await vi.waitFor(() => expect(input.getAttribute("aria-invalid")).toBe("true"));
+    expect(document.activeElement).toBe(input);
+    expect(document.getElementById(input.getAttribute("aria-describedby")!)?.textContent).toContain("100文字");
+    expect(input.value).toBe("市民体育館");
+    fireEvent.change(input, { target: { value: "広場" } });
+    expect(input.getAttribute("aria-invalid")).toBeNull();
   });
 
   it("API が 5xx なら「うまくいきませんでした」をその場に出す", async () => {
@@ -278,7 +294,7 @@ describe("申し込む", () => {
   const entered = {
     ...eventPage(),
     [`POST ${entryPath}`]: () => Response.json(ENTRY, { status: 201 }),
-    [`GET /api/entries/${ENTRY.token}`]: () => Response.json(ENTRY),
+    [`GET /api/entries/${ENTRY.token}/view`]: () => Response.json({ entry: ENTRY, event: EVENT }),
   };
 
   it("表示名を送り、受けられたら本人用のページへ移る。参加表へ戻ると自分の申込への入口がある", async () => {
@@ -299,6 +315,42 @@ describe("申し込む", () => {
     await act(() => router.navigate(-1));
     const mine = await screen.findByRole("link", { name: "自分の申込" });
     expect(mine.getAttribute("href")).toBe(`/entries/${ENTRY.token}`);
+  });
+
+  it("旧版の本人用リンクを残したまま別の参加者を追加できる", async () => {
+    const legacy = "legacy-token";
+    localStorage.setItem(`teiin:entry:${EVENT.id}`, legacy);
+    serve(entered);
+    const router = open(`/events/${EVENT.id}`);
+    const first = await screen.findByRole("link", { name: "自分の申込" });
+    expect(first.getAttribute("href")).toBe(`/entries/${legacy}`);
+    expect(screen.queryByLabelText("表示名")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "別の参加者を申し込む" }));
+    fireEvent.change(screen.getByLabelText("表示名"), { target: { value: ENTRY.name } });
+    fireEvent.click(screen.getByRole("button", { name: "申し込む" }));
+    await screen.findByRole("heading", { name: "参加確定" });
+    await act(() => router.navigate(-1));
+    await screen.findByRole("button", { name: "別の参加者を申し込む" });
+    expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(
+      expect.arrayContaining([`/entries/${legacy}`, `/entries/${ENTRY.token}`]),
+    );
+    expect(screen.queryByLabelText("表示名")).toBeNull();
+  });
+
+  it("端末に保存できなくても本人用リンクを取得できる", async () => {
+    vi.stubGlobal("localStorage", {
+      getItem() {
+        throw new Error("保存不可");
+      },
+      setItem() {
+        throw new Error("保存不可");
+      },
+    });
+    serve(entered);
+    open(`/events/${EVENT.id}`);
+    fireEvent.change(await screen.findByLabelText("表示名"), { target: { value: ENTRY.name } });
+    fireEvent.click(screen.getByRole("button", { name: "申し込む" }));
+    expect((await screen.findByLabelText<HTMLInputElement>("本人用の取り消しリンク")).value).toContain(ENTRY.token);
   });
 
   it("表示名は前後の空白を除いて30文字までを送る", async () => {
@@ -363,7 +415,7 @@ describe("申し込む", () => {
 describe("自分の申込", () => {
   const withdrawalPath = `/api/entries/${ENTRY.token}/withdrawal`;
   const entryPage = (entry: Record<string, unknown> = ENTRY) => ({
-    [`GET /api/entries/${ENTRY.token}`]: () => Response.json(entry),
+    [`GET /api/entries/${ENTRY.token}/view`]: () => Response.json({ entry: entry, event: EVENT }),
     ...eventPage(),
   });
 
@@ -372,6 +424,7 @@ describe("自分の申込", () => {
     open(`/entries/${ENTRY.token}`);
 
     expect(await screen.findByRole("heading", { level: 1, name: "参加確定" })).toBeDefined();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(screen.getByText("ちなつ")).toBeDefined();
     expect(screen.getByText("12/5(土) 14:00")).toBeDefined();
     expect(screen.getByRole("link", { name: "参加表: フットサル" }).getAttribute("href")).toBe(`/events/${EVENT.id}`);
@@ -390,13 +443,13 @@ describe("自分の申込", () => {
 
   it("再取得で参加確定に繰り上がっても参加表のリンクにフォーカスが残る", async () => {
     serve(entryPage({ ...ENTRY, status: "WAITLISTED", waitingNumber: 1 }));
-    const router = open(`/entries/${ENTRY.token}`);
+    open(`/entries/${ENTRY.token}`);
     const link = await screen.findByRole("link", { name: "参加表: フットサル" });
     link.focus();
 
     serve(entryPage(ENTRY));
-    await act(() => router.revalidate());
-    expect(screen.getByRole("heading", { name: "参加確定" })).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "最新に更新" }));
+    expect(await screen.findByRole("heading", { name: "参加確定" })).toBeDefined();
     expect(document.activeElement).toBe(link);
   });
 
@@ -405,7 +458,7 @@ describe("自分の申込", () => {
     const withdrawn = { ...ENTRY, status: "WITHDRAWN" };
     serve({
       ...eventPage(),
-      [`GET /api/entries/${ENTRY.token}`]: () => Response.json(current),
+      [`GET /api/entries/${ENTRY.token}/view`]: () => Response.json({ entry: current, event: EVENT }),
       [`PUT ${withdrawalPath}`]: () => {
         current = withdrawn;
         return Response.json(withdrawn);
@@ -415,6 +468,7 @@ describe("自分の申込", () => {
     open(`/entries/${ENTRY.token}`);
 
     fireEvent.click(await screen.findByRole("button", { name: "辞退する" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "やめる" }));
     // 1 回目では送らない。
     expect(screen.getByText("辞退しますか？")).toBeDefined();
     expect(sent("PUT", withdrawalPath)).toHaveLength(0);
@@ -433,6 +487,7 @@ describe("自分の申込", () => {
     fireEvent.click(await screen.findByRole("button", { name: "辞退する" }));
     fireEvent.click(screen.getByRole("button", { name: "やめる" }));
     expect(screen.queryByText("辞退しますか？")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "辞退する" }));
     expect(sent("PUT", withdrawalPath)).toHaveLength(0);
   });
 
@@ -445,7 +500,7 @@ describe("自分の申込", () => {
 
     expect((await screen.findByRole("alert")).textContent).toBe("つながりません");
     expect(screen.getByText("辞退しますか？")).toBeDefined();
-    expect(sent("GET", `/api/entries/${ENTRY.token}`)).toHaveLength(1);
+    expect(sent("GET", `/api/entries/${ENTRY.token}/view`)).toHaveLength(1);
 
     const withdrawn = { ...ENTRY, status: "WITHDRAWN" };
     serve({ ...entryPage(withdrawn), [`PUT ${withdrawalPath}`]: () => Response.json(withdrawn) });

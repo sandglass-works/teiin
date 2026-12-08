@@ -80,6 +80,18 @@ class EntryController {
         return store.find(entryToken).orElseThrow(EntryController::notFound);
     }
 
+    @GetMapping("/entries/{entryToken}/view")
+    @ApiResponse(responseCode = "200")
+    @ApiResponse(
+            responseCode = "404",
+            content =
+                    @Content(
+                            mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                            schema = @Schema(implementation = ProblemDetail.class)))
+    EntryView getEntryView(@PathVariable String entryToken) {
+        return store.findView(entryToken).orElseThrow(EntryController::notFound);
+    }
+
     /** 辞退する。何度送っても結果は同じ（PUT）。 */
     @PutMapping("/entries/{entryToken}/withdrawal")
     @ApiResponse(responseCode = "200")

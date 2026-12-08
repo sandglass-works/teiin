@@ -1,1 +1,13 @@
 @import "tailwindcss";
+
+@theme {
+  --color-action: #075985;
+  --color-focus: #075985;
+  --color-control-edge: #64748b;
+  --color-wait: #92400e;
+  --color-wait-surface: #fffbeb;
+  --color-confirmed: #166534;
+  --color-confirmed-surface: #f0fdf4;
+  --color-danger: #9f1239;
+  --color-danger-surface: #fff1f2;
+}

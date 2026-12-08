@@ -26,9 +26,21 @@ export function actionFailure(error: unknown) {
   throw error;
 }
 
+/** 入力欄が特定できる400は、そのフォームにある欄だけを知らせる。 */
+export function formFailure(error: unknown, names: readonly string[]) {
+  if (error instanceof ApiError && error.status === 400) {
+    const fields = error.problem?.["fields"];
+    if (Array.isArray(fields)) {
+      const invalid = names.filter((name) => fields.includes(name));
+      if (invalid.length) return data({ fields: invalid }, { status: 400 });
+    }
+  }
+  return actionFailure(error);
+}
+
 /** 失敗の見出しと色。アイコンは `FailureIcon`（ui.tsx）。 */
 export const FAILURE_LOOK: Record<Failure, { heading: string; tone: string }> = {
-  "not-found": { heading: "見つかりません", tone: "bg-slate-100 text-slate-500" },
-  offline: { heading: "つながりません", tone: "bg-amber-100 text-amber-600" },
-  broken: { heading: "うまくいきませんでした", tone: "bg-rose-100 text-rose-600" },
+  "not-found": { heading: "見つかりません", tone: "bg-slate-100 text-slate-700" },
+  offline: { heading: "つながりません", tone: "bg-wait-surface text-wait" },
+  broken: { heading: "うまくいきませんでした", tone: "bg-danger-surface text-danger" },
 };

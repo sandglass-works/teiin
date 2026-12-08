@@ -1,6 +1,6 @@
 import { generatePath, replace, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { api, call } from "./api/client.ts";
-import { actionFailure } from "./failure.ts";
+import { formFailure } from "./failure.ts";
 import { stripText } from "./formText.ts";
 import { PATHS } from "./paths.ts";
 
@@ -61,13 +61,17 @@ export async function createEventAction({ request }: ActionFunctionArgs) {
     return replace(generatePath(PATHS.event, { eventId: event.id }));
   } catch (error) {
     // 入力はフォームに残したまま、その場で失敗を見せる。同じ requestId で送り直せるので、押し直しても二重にならない。
-    return actionFailure(error);
+    return formFailure(error, ["title", "startsAt", "place", "capacity"]);
   }
 }
 
 /** 参加表（`/events/:eventId`）の読み込み。募集と、申込の並び。 */
 export async function eventLoader({ params, request }: LoaderFunctionArgs) {
-  const options = { params: { path: { eventId: params["eventId"] ?? "" } }, signal: request.signal };
+  return readEvent(params["eventId"] ?? "", request.signal);
+}
+
+export async function readEvent(eventId: string, signal: AbortSignal) {
+  const options = { params: { path: { eventId } }, signal };
   const [event, roster] = await Promise.all([
     call(api.GET("/api/events/{eventId}", options)),
     call(api.GET("/api/events/{eventId}/entries", options)),
