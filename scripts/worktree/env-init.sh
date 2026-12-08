@@ -55,6 +55,14 @@ wt_is_linked "$ROOT" || {
 }
 
 wt_lock_resources "$ROOT" || exit 1
+if [ -L .env ]; then
+  echo "env:init: .env がリンクなので設定を変更できない" >&2
+  exit 1
+fi
+# 過去の版で作った設定も、次の初期化で所有者だけが読めるようにする。
+if [ -f .env ] && [ "$DRY" = false ]; then
+  chmod 600 .env || exit 1
+fi
 
 # 他の worktree が .env で持っているポート（自分は除く）。
 claimed_ports() {
@@ -143,7 +151,7 @@ if [ -f .env ]; then
     [ -n "$(wt_env_value .env "$key")" ] || missing="${missing}${key} "
   done
   [ -n "$missing" ] || {
-    echo "env:init: .env は揃っている（${where}）。何もしない。"
+    echo "env:init: .env は揃っている（${where}）。内容は変更しない。"
     exit 0
   }
 elif [ ! -f "$source_file" ]; then
@@ -157,6 +165,7 @@ if [ "$DRY" = true ]; then
 fi
 
 # 既存設定の補完も新規作成も、1組がそろった状態で一度に公開する。
+umask 077
 tmp=$(mktemp .env.env-init.XXXXXX) || exit 1
 trap 'rm -f "$tmp"' EXIT
 if [ -f .env ]; then

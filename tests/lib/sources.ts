@@ -9,7 +9,8 @@
  * テスト専用。アプリのコードから import しない。
  */
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { CHILD_TIMEOUT_MS, childEnv } from "./child-env.ts";
@@ -80,11 +81,15 @@ export function sourceTexts(options: ScanOptions): { rel: string; text: string }
  *
  * 追跡しているものに加え、まだ `git add` していない新しいファイルも拾う（gitignore 済みは除く）。
  * コミットの前に落とせるようにするため。バイナリ（NUL を含むもの）と読めないもの（消したファイル・
- * ディレクトリを指すリンク）は落とす。`exclude` は見本を持つテスト自身を外すために使う。
+ * ディレクトリ）は落とす。リンクは Git と同じく参照文字列だけを読む。`exclude` は見本を持つテスト自身を外すために使う。
  */
-export function trackedTextFiles(options?: { exclude?: readonly string[] }): { rel: string; text: string }[] {
+export function trackedTextFiles(options?: {
+  exclude?: readonly string[];
+  root?: string;
+}): { rel: string; text: string }[] {
+  const root = realpathSync(options?.root ?? REPO_ROOT);
   const listed = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z"], {
-    cwd: REPO_ROOT,
+    cwd: root,
     encoding: "utf8",
     env: childEnv(),
     timeout: CHILD_TIMEOUT_MS,
@@ -96,7 +101,12 @@ export function trackedTextFiles(options?: { exclude?: readonly string[] }): { r
   for (const rel of [...new Set(listed)]) {
     let text: string;
     try {
-      text = readFileSync(REPO_ROOT + rel, "utf8");
+      const path = join(root, rel);
+      // 追跡中のディレクトリがリンクに置き換わった場合、その下の旧パスも Git の一覧には残る。
+      if (realpathSync(dirname(path)) !== dirname(path)) continue;
+      const stat = lstatSync(path);
+      if (!stat.isSymbolicLink() && !stat.isFile()) continue;
+      text = stat.isSymbolicLink() ? readlinkSync(path) : readFileSync(path, "utf8");
     } catch {
       continue;
     }

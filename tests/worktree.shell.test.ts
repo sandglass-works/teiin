@@ -8,12 +8,15 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import {
+  chmodSync,
   existsSync,
+  globSync,
   mkdirSync,
   mkdtempDisposableSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
@@ -23,7 +26,7 @@ import { describe, expect, test } from "vitest";
 import { childEnv } from "./lib/child-env.ts";
 import { REPO_ROOT } from "./lib/sources.ts";
 
-const LIB = join(REPO_ROOT, "scripts/worktree/lib.sh");
+const RUN_LIB = join(REPO_ROOT, "tests/fixtures/worktree-lib.sh");
 const ENV_INIT = join(REPO_ROOT, "scripts/worktree/env-init.sh");
 const REMOVE = join(REPO_ROOT, "scripts/worktree/remove.sh");
 const PRUNE = join(REPO_ROOT, "scripts/worktree/prune.sh");
@@ -46,7 +49,7 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 function lib(fn: string, ...args: string[]): string {
-  return execFileSync("bash", ["-c", `. "$0"; ${fn} "$@"`, LIB, ...args], {
+  return execFileSync("bash", [RUN_LIB, fn, ...args], {
     env: childEnv(),
     encoding: "utf8",
     timeout: SCRIPT_TIMEOUT,
@@ -60,7 +63,7 @@ function inDir(cwd: string, cmd: string, args: string[], extra: Record<string, s
 
 const it = test
   .extend("root", ({ onTestFinished }) => {
-    const dir = mkdtempDisposableSync(join(tmpdir(), "teiin-wt-"));
+    const dir = mkdtempDisposableSync(join(tmpdir(), "teiin wt-"));
     onTestFinished(() => dir.remove());
     return realpathSync(dir.path);
   })
@@ -118,17 +121,7 @@ describe("名前から決まるもの（lib.sh）", () => {
   });
 
   it("呼び出し側の IFS が `|` でも、種類付きの名前を分けられる（create.sh の読み方）", () => {
-    const read = (name: string) =>
-      execFileSync(
-        "bash",
-        [
-          "-c",
-          `. "$0"; IFS='|' read -r kind number slug dir <<<"$(wt_parse_name "$1")"; echo "$kind/$number-$slug $dir"`,
-          LIB,
-          name,
-        ],
-        { env: childEnv(), encoding: "utf8", timeout: SCRIPT_TIMEOUT },
-      ).trim();
+    const read = (name: string) => lib("read_name", name);
     expect(read("chore-6-postgres-19")).toBe("chore/6-postgres-19 6-postgres-19");
     expect(read("fix/7-wt-kind-name")).toBe("fix/7-wt-kind-name 7-wt-kind-name");
   });
@@ -168,7 +161,7 @@ describe("名前から決まるもの（lib.sh）", () => {
     "wt_owns は、本体から見たときだけ置き場の中を他人として除く",
     ({ repo: { main, wt } }) => {
       const owns = (root: string, cwd: string) =>
-        spawnSync("bash", ["-c", `. "$0"; wt_owns "$1" "$2"`, LIB, root, cwd], {
+        spawnSync("bash", [RUN_LIB, "wt_owns", root, cwd], {
           env: childEnv(),
           timeout: SCRIPT_TIMEOUT,
         }).status;
@@ -200,6 +193,12 @@ describe("worktree の .env（env-init.sh）", () => {
       expect(valueOf(env, "SOME_API_KEY")).toBe(SECRET_VALUE);
       expect(r.stdout + r.stderr).not.toContain(SECRET_VALUE);
       expect(r.stdout + r.stderr).not.toContain("SPRING_DATASOURCE_PASSWORD");
+      const settings = join(wt, ".env");
+      expect(statSync(settings).mode & 0o777).toBe(0o600);
+      chmodSync(settings, 0o644);
+      expect(init(wt).status).toBe(0);
+      expect(statSync(settings).mode & 0o777).toBe(0o600);
+      expect(envOf(wt)).toBe(env);
     },
     TEST_TIMEOUT,
   );
@@ -278,10 +277,15 @@ describe("worktree の .env（env-init.sh）", () => {
       writeMainEnv(main);
       const second = addWorktree(main, "2-other", "feat/2-other");
       const bin = mkdtempSync(join(root, "teiin-port-interrupt-"));
-      writeFileSync(join(bin, "mv"), '#!/bin/sh\nkill -TERM "$PPID"\nexit 1\n', { mode: 0o755 });
+      writeFileSync(join(bin, "mv"), '#!/bin/sh\nls -ld "$1" | cut -c 1-10\nkill -TERM "$PPID"\nexit 1\n', {
+        mode: 0o755,
+      });
       writeFileSync(join(wt, ".env"), "WEB_PORT=5207\n");
       const interrupted = inDir(wt, "bash", [ENV_INIT, "--root", wt], { PATH: `${bin}:${process.env.PATH}` });
       expect(interrupted.status).not.toBe(0);
+      expect(interrupted.stdout).toContain("-rw-------");
+      expect(globSync(".env.env-init.*", { cwd: wt })).toEqual([]);
+      expect(interrupted.stdout + interrupted.stderr).not.toContain(SECRET_VALUE);
       expect(envOf(wt)).toBe("WEB_PORT=5207\n");
       expect(init(second).status).toBe(0);
       expect(init(wt).status).toBe(0);
@@ -439,7 +443,7 @@ else process.exit(3);
         { mode: 0o755 },
       );
       const ensure = (path: string, db: string) =>
-        inDir(path, "bash", ["-c", '. "$0"; wt_ensure_database "$1" "$2"', LIB, path, db], extra);
+        inDir(path, "bash", [RUN_LIB, "wt_ensure_database", path, db], extra);
       const createDb = (path: string) => {
         expect(inDir(path, "bash", [ENV_INIT, "--root", path]).status).toBe(0);
         const url = valueOf(envOf(path), "SPRING_DATASOURCE_URL") ?? "";

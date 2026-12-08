@@ -48,7 +48,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-bash scripts/gradle.sh bootRun --quiet &
+SERVER_ADDRESS="${SERVER_ADDRESS:-127.0.0.1}" bash scripts/gradle.sh bootRun --quiet &
 api=$!
 (cd frontend && exec pnpm exec vite) &
 web=$!

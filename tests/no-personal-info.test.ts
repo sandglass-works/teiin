@@ -20,7 +20,7 @@ export function emailOffenders(files: readonly { rel: string; text: string }[]):
   return files.flatMap(({ rel, text }) =>
     [...text.matchAll(EMAIL)]
       .filter((m) => !ALLOWED_DOMAINS.test(m[1] ?? ""))
-      .map((m) => `${rel}:${lineOf(text, m.index)}（${m[0]}）`),
+      .map((m) => `${rel}:${lineOf(text, m.index)}（メールアドレス）`),
   );
 }
 
@@ -36,7 +36,7 @@ describe("実在しうるメールアドレスをコミットしない", () => {
       "a.b+c" + "@company.co.jp",
       "1234+name" + "@users.noreply.github.com",
     ]) {
-      expect(one(sample), sample).toHaveLength(1);
+      expect(one("\n" + sample)).toEqual(["x:2（メールアドレス）"]);
     }
     for (const allowed of [
       "test@example.com",
