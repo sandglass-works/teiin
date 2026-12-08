@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { routes } from "../routes.tsx";
@@ -20,6 +20,33 @@ const EVENT = {
   capacity: 8,
 };
 
+const ROSTER = { confirmed: ["あおい", "ぶんた"], waitlisted: [] as string[] };
+
+const ENTRY = {
+  token: "ABCDEFGHIJKLMNOPQRSTUV",
+  eventId: EVENT.id,
+  name: "ちなつ",
+  status: "CONFIRMED",
+  waitingNumber: 0,
+};
+
+/** パスとメソッドで応答を出し分ける（`"GET /api/events/x"` → 応答を作る関数）。無い組は 404。 */
+const serve = (table: Record<string, () => Response>) => {
+  fetchMock.mockImplementation(async (request) => {
+    const make = table[`${request.method} ${new URL(request.url).pathname}`];
+    return make === undefined ? problem(404) : make();
+  });
+};
+
+/** 参加表を開くときの 2 つの読み込み。 */
+const eventPage = (roster: { confirmed: string[]; waitlisted: string[] } = ROSTER, event = EVENT) => ({
+  [`GET /api/events/${event.id}`]: () => Response.json(event),
+  [`GET /api/events/${event.id}/entries`]: () => Response.json(roster),
+});
+
+const sent = (method: string, path: string) =>
+  fetchMock.mock.calls.map(([r]) => r).filter((r) => r.method === method && new URL(r.url).pathname === path);
+
 const problem = (status: number) =>
   new Response(JSON.stringify({ type: "about:blank", title: "x", status }), {
     status,
@@ -35,6 +62,7 @@ const open = (path: string) => {
 // 戻り値を返すと、vitest はそれを後片づけとして呼ぶ（mockReset は mock 自身を返す）。
 beforeEach(() => {
   fetchMock.mockReset();
+  localStorage.clear();
 });
 afterEach(cleanup);
 
@@ -47,10 +75,7 @@ describe("募集を作る", () => {
   };
 
   it("題・日時（日本時間）・場所・定員を送り、作れたら参加表へ移る", async () => {
-    fetchMock.mockImplementation(async (request) => {
-      if (request.method === "POST") return Response.json(EVENT, { status: 201 });
-      return Response.json(EVENT);
-    });
+    serve({ "POST /api/events": () => Response.json(EVENT, { status: 201 }), ...eventPage() });
     const router = open("/");
     fill();
     fireEvent.click(screen.getByRole("button", { name: "作る" }));
@@ -93,9 +118,7 @@ describe("募集を作る", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("つながりません");
     expect((screen.getByLabelText("題") as HTMLInputElement).value).toBe("フットサル");
 
-    fetchMock.mockImplementation(async (request) =>
-      request.method === "POST" ? Response.json(EVENT, { status: 201 }) : Response.json(EVENT),
-    );
+    serve({ "POST /api/events": () => Response.json(EVENT, { status: 201 }), ...eventPage() });
     fireEvent.click(screen.getByRole("button", { name: "作る" }));
     await screen.findByRole("heading", { level: 1, name: "フットサル" });
 
@@ -117,8 +140,8 @@ describe("募集を作る", () => {
 });
 
 describe("参加表", () => {
-  it("募集の中身を日本時間で出し、定員の枠はまだ空", async () => {
-    fetchMock.mockResolvedValue(Response.json(EVENT));
+  it("募集の中身を日本時間で出し、誰も申し込んでいなければ枠は空", async () => {
+    serve(eventPage({ confirmed: [], waitlisted: [] }));
     open(`/events/${EVENT.id}`);
 
     expect(await screen.findByRole("heading", { level: 1, name: "フットサル" })).toBeDefined();
@@ -127,13 +150,45 @@ describe("参加表", () => {
     const meter = screen.getByRole("meter", { name: "参加確定" });
     expect(meter.getAttribute("aria-valuenow")).toBe("0");
     expect(meter.getAttribute("aria-valuemax")).toBe("8");
-    expect(new URL(fetchMock.mock.calls[0]?.[0].url ?? "").pathname).toBe(`/api/events/${EVENT.id}`);
+    expect(screen.queryByRole("list")).toBeNull();
+  });
+
+  it("参加確定を申込順に並べ、参加者数/定員を出す。満員でなければ「申し込む」", async () => {
+    serve(eventPage());
+    open(`/events/${EVENT.id}`);
+
+    const list = await screen.findByRole("list", { name: "参加確定" });
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual(["1あおい", "2ぶんた"]);
+    expect(screen.getByRole("meter", { name: "参加確定" }).getAttribute("aria-valuenow")).toBe("2");
+    expect(screen.queryByRole("list", { name: "キャンセル待ち" })).toBeNull();
+    expect(screen.getByRole("button", { name: "申し込む" })).toBeDefined();
+  });
+
+  it("定員を超えた申込はキャンセル待ちに待ちの番号つきで並び、ボタンは「キャンセル待ち」になる", async () => {
+    serve(eventPage({ confirmed: ["あおい"], waitlisted: ["ぶんた", "ちなつ"] }, { ...EVENT, capacity: 1 }));
+    open(`/events/${EVENT.id}`);
+
+    const waiting = await screen.findByRole("list", { name: "キャンセル待ち" });
+    expect(
+      within(waiting)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual(["1ぶんた", "2ちなつ"]);
+    const meter = screen.getByRole("meter", { name: "参加確定" });
+    expect(meter.getAttribute("aria-valuenow")).toBe("1");
+    expect(meter.getAttribute("aria-valuemax")).toBe("1");
+    expect(screen.getByRole("button", { name: "キャンセル待ち" })).toBeDefined();
+    expect(screen.queryByRole("button", { name: "申し込む" })).toBeNull();
   });
 
   it("参加表のリンクを写せて、写せたら見た目が変わる", async () => {
     const writeText = vi.fn(() => Promise.resolve());
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
-    fetchMock.mockResolvedValue(Response.json(EVENT));
+    serve(eventPage());
     open(`/events/${EVENT.id}`);
 
     const link = `${window.location.origin}/events/${EVENT.id}`;
@@ -145,8 +200,150 @@ describe("参加表", () => {
   });
 
   it("無い募集は「見つかりません」", async () => {
-    fetchMock.mockResolvedValue(problem(404));
+    serve({});
     open("/events/no-such-event");
+    expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("見つかりません");
+  });
+});
+
+describe("申し込む", () => {
+  const entryPath = `/api/events/${EVENT.id}/entries`;
+  const entered = {
+    ...eventPage(),
+    [`POST ${entryPath}`]: () => Response.json(ENTRY, { status: 201 }),
+    [`GET /api/entries/${ENTRY.token}`]: () => Response.json(ENTRY),
+  };
+
+  it("表示名を送り、受けられたら本人用のページへ移る。参加表へ戻ると自分の申込への入口がある", async () => {
+    serve(entered);
+    const router = open(`/events/${EVENT.id}`);
+    expect(await screen.findByRole("button", { name: "申し込む" })).toBeDefined();
+    expect(screen.queryByRole("link", { name: "自分の申込" })).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("表示名"), { target: { value: "ちなつ" } });
+    fireEvent.click(screen.getByRole("button", { name: "申し込む" }));
+
+    expect(await screen.findByRole("heading", { level: 1, name: "参加確定" })).toBeDefined();
+    expect(router.state.location.pathname).toBe(`/entries/${ENTRY.token}`);
+    const body = (await sent("POST", entryPath)[0]?.json()) as Record<string, unknown>;
+    expect(body["name"]).toBe("ちなつ");
+    expect(body["requestId"]).toMatch(/^[0-9a-f-]{36}$/);
+
+    await act(() => router.navigate(-1));
+    const mine = await screen.findByRole("link", { name: "自分の申込" });
+    expect(mine.getAttribute("href")).toBe(`/entries/${ENTRY.token}`);
+  });
+
+  it("送っている間はボタンを押せない", async () => {
+    let respond: (r: Response) => void = () => {};
+    serve(eventPage());
+    open(`/events/${EVENT.id}`);
+    const button = await screen.findByRole<HTMLButtonElement>("button", { name: "申し込む" });
+    fetchMock.mockImplementation(() => new Promise((resolve) => (respond = resolve)));
+    fireEvent.change(screen.getByLabelText("表示名"), { target: { value: "ちなつ" } });
+    fireEvent.click(button);
+    await vi.waitFor(() => expect(button.disabled).toBe(true));
+    await act(async () => respond(problem(500)));
+  });
+
+  it("API に届かなければ入力を残したまま「つながりません」を出し、同じ送信の値で送り直す", async () => {
+    serve(eventPage());
+    open(`/events/${EVENT.id}`);
+    await screen.findByRole("button", { name: "申し込む" });
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    fireEvent.change(screen.getByLabelText("表示名"), { target: { value: "ちなつ" } });
+    fireEvent.click(screen.getByRole("button", { name: "申し込む" }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe("つながりません");
+    expect(screen.getByLabelText<HTMLInputElement>("表示名").value).toBe("ちなつ");
+
+    serve(entered);
+    fireEvent.click(screen.getByRole("button", { name: "申し込む" }));
+    await screen.findByRole("heading", { level: 1, name: "参加確定" });
+
+    const ids = await Promise.all(
+      sent("POST", entryPath).map(async (r) => ((await r.clone().json()) as { requestId: string }).requestId),
+    );
+    expect(ids).toHaveLength(2);
+    expect(ids[1]).toBe(ids[0]);
+  });
+});
+
+describe("自分の申込", () => {
+  const withdrawalPath = `/api/entries/${ENTRY.token}/withdrawal`;
+  const entryPage = (entry: Record<string, unknown> = ENTRY) => ({
+    [`GET /api/entries/${ENTRY.token}`]: () => Response.json(entry),
+    ...eventPage(),
+  });
+
+  it("参加確定なら状態・表示名・募集・取り消しリンクを出す", async () => {
+    serve(entryPage());
+    open(`/entries/${ENTRY.token}`);
+
+    expect(await screen.findByRole("heading", { level: 1, name: "参加確定" })).toBeDefined();
+    expect(screen.getByText("ちなつ")).toBeDefined();
+    expect(screen.getByText("12/5(土) 14:00")).toBeDefined();
+    expect(screen.getByRole("link", { name: "参加表: フットサル" }).getAttribute("href")).toBe(`/events/${EVENT.id}`);
+    expect(screen.getByLabelText<HTMLInputElement>("取り消しリンク").value).toBe(
+      `${window.location.origin}/entries/${ENTRY.token}`,
+    );
+  });
+
+  it("キャンセル待ちなら待ちの番号を出す", async () => {
+    serve(entryPage({ ...ENTRY, status: "WAITLISTED", waitingNumber: 3 }));
+    open(`/entries/${ENTRY.token}`);
+    expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("キャンセル待ち3");
+  });
+
+  it("辞退は確かめてから送り、済んだら「辞退しました」になって入口と辞退のボタンが消える", async () => {
+    let current: Record<string, unknown> = ENTRY;
+    const withdrawn = { ...ENTRY, status: "WITHDRAWN" };
+    serve({
+      ...eventPage(),
+      [`GET /api/entries/${ENTRY.token}`]: () => Response.json(current),
+      [`PUT ${withdrawalPath}`]: () => {
+        current = withdrawn;
+        return Response.json(withdrawn);
+      },
+    });
+    localStorage.setItem(`teiin:entry:${EVENT.id}`, ENTRY.token);
+    open(`/entries/${ENTRY.token}`);
+
+    fireEvent.click(await screen.findByRole("button", { name: "辞退する" }));
+    // 1 回目では送らない。
+    expect(screen.getByText("辞退しますか？")).toBeDefined();
+    expect(sent("PUT", withdrawalPath)).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "辞退する" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "辞退しました" })).toBeDefined();
+    expect(sent("PUT", withdrawalPath)).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "辞退する" })).toBeNull();
+    expect(screen.queryByLabelText("取り消しリンク")).toBeNull();
+    expect(localStorage.getItem(`teiin:entry:${EVENT.id}`)).toBeNull();
+  });
+
+  it("「やめる」を押すと送らずに戻る", async () => {
+    serve(entryPage());
+    open(`/entries/${ENTRY.token}`);
+    fireEvent.click(await screen.findByRole("button", { name: "辞退する" }));
+    fireEvent.click(screen.getByRole("button", { name: "やめる" }));
+    expect(screen.queryByText("辞退しますか？")).toBeNull();
+    expect(sent("PUT", withdrawalPath)).toHaveLength(0);
+  });
+
+  it("辞退が届かなければ、その場に「つながりません」を出して送り直せる", async () => {
+    serve(entryPage());
+    open(`/entries/${ENTRY.token}`);
+    fireEvent.click(await screen.findByRole("button", { name: "辞退する" }));
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    fireEvent.click(screen.getByRole("button", { name: "辞退する" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("つながりません");
+    expect(screen.getByRole("button", { name: "辞退する" })).toBeDefined();
+  });
+
+  it("無い取り消しリンクは「見つかりません」", async () => {
+    serve({});
+    open("/entries/no-such-entry");
     expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("見つかりません");
   });
 });

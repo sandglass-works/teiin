@@ -65,12 +65,12 @@ export async function createEventAction({ request }: ActionFunctionArgs): Promis
   }
 }
 
-/** 参加表（`/events/:eventId`）の読み込み。 */
-export function eventLoader({ params, request }: LoaderFunctionArgs) {
-  return call(
-    api.GET("/api/events/{eventId}", {
-      params: { path: { eventId: params["eventId"] ?? "" } },
-      signal: request.signal,
-    }),
-  );
+/** 参加表（`/events/:eventId`）の読み込み。募集と、申込の並び。 */
+export async function eventLoader({ params, request }: LoaderFunctionArgs) {
+  const options = { params: { path: { eventId: params["eventId"] ?? "" } }, signal: request.signal };
+  const [event, roster] = await Promise.all([
+    call(api.GET("/api/events/{eventId}", options)),
+    call(api.GET("/api/events/{eventId}/entries", options)),
+  ]);
+  return { event, roster };
 }

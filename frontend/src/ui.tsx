@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import type { Failure } from "./failure.ts";
+import { useState, type ReactNode } from "react";
+import { FAILURE_LOOK, type Failure } from "./failure.ts";
 
 /** 線で描くアイコン（24×24）。読み上げには出さない（意味はボタンや欄の名前で持つ）。 */
 export function Icon({ className, children }: { className: string; children: ReactNode }) {
@@ -115,6 +115,90 @@ export function CheckIcon({ className }: { className: string }) {
     <Icon className={className}>
       <path d="m4 12.5 5 5L20 6.5" />
     </Icon>
+  );
+}
+
+/** 砂時計（キャンセル待ち）。 */
+export function HourglassIcon({ className }: { className: string }) {
+  return (
+    <Icon className={className}>
+      <path d="M6 3h12M6 21h12M7 3v4l5 5 5-5V3M7 21v-4l5-5 5 5v4" />
+    </Icon>
+  );
+}
+
+/** ばつ（辞退）。 */
+export function CrossIcon({ className }: { className: string }) {
+  return (
+    <Icon className={className}>
+      <path d="M6 6l12 12M18 6 6 18" />
+    </Icon>
+  );
+}
+
+/** 1人（自分の申込）。 */
+export function PersonIcon({ className }: { className: string }) {
+  return (
+    <Icon className={className}>
+      <circle cx="12" cy="8" r="3.5" />
+      <path d="M5 20a7 7 0 0 1 14 0" />
+    </Icon>
+  );
+}
+
+/** 右向きの山形（進む先がある）。 */
+export function ChevronIcon({ className }: { className: string }) {
+  return (
+    <Icon className={className}>
+      <path d="m9 5 7 7-7 7" />
+    </Icon>
+  );
+}
+
+/** リンクと、それを写すボタン。写せない環境（http で開いたときなど）でも、欄から選んで写せる。 */
+export function CopyLink({ link, label }: { link: string; label: string }) {
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  const copy = () => {
+    navigator.clipboard.writeText(link).then(
+      () => setState("copied"),
+      () => setState("failed"),
+    );
+  };
+  const look = {
+    idle: "bg-sky-600 text-white",
+    copied: "bg-emerald-500 text-white",
+    failed: "bg-rose-100 text-rose-600",
+  }[state];
+
+  return (
+    <div className="flex items-center gap-2 rounded-full border border-slate-300 bg-white p-1 pl-4">
+      <LinkIcon className="size-5 shrink-0 text-slate-400" />
+      <input
+        readOnly
+        value={link}
+        aria-label={label}
+        onFocus={(e) => e.currentTarget.select()}
+        className="min-w-0 flex-1 truncate bg-transparent text-sm text-slate-600 focus:outline-none"
+      />
+      <button
+        type="button"
+        onClick={copy}
+        aria-label={state === "copied" ? "コピーしました" : "リンクをコピー"}
+        className={`grid size-11 shrink-0 place-items-center rounded-full shadow active:scale-95 ${look}`}
+      >
+        {state === "copied" ? <CheckIcon className="size-5" /> : <CopyIcon className="size-5" />}
+      </button>
+    </div>
+  );
+}
+
+/** その場に出す失敗（送信がうまくいかなかったとき）。 */
+export function FailureNote({ failure }: { failure: Failure }) {
+  return (
+    <p role="alert" className={`flex items-center gap-2 rounded-lg px-3 py-2 font-bold ${FAILURE_LOOK[failure].tone}`}>
+      <FailureIcon failure={failure} className="size-5 shrink-0" />
+      {FAILURE_LOOK[failure].heading}
+    </p>
   );
 }
 

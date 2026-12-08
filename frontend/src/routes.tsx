@@ -1,4 +1,5 @@
 import type { RouteObject } from "react-router";
+import { createEntryAction, entryLoader, withdrawAction } from "./entries.ts";
 import ErrorPage from "./ErrorPage.tsx";
 import { createEventAction, eventLoader } from "./events.ts";
 import Layout, { FirstLoad } from "./Layout.tsx";
@@ -15,9 +16,9 @@ export const routes: RouteObject[] = [
     HydrateFallback: FirstLoad,
     children: [
       { path: PATHS.createEvent, Component: CreateEventPage, action: createEventAction },
-      { path: PATHS.event, Component: EventPage, loader: eventLoader },
+      { path: PATHS.event, Component: EventPage, loader: eventLoader, action: createEntryAction },
       { path: PATHS.manage, Component: ManagePage },
-      { path: PATHS.entry, Component: EntryPage },
+      { path: PATHS.entry, Component: EntryPage, loader: entryLoader, action: withdrawAction },
     ],
   },
 ];
