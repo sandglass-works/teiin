@@ -61,9 +61,9 @@ export default function EntryPage() {
 
       <Link
         to={generatePath(PATHS.event, { eventId: event.id })}
-        aria-label={`参加表: ${event.title}`}
         className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 motion-safe:active:scale-95"
       >
+        <span className="sr-only">参加表:</span>
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="font-bold break-words">{event.title}</span>
           <span className="flex items-center gap-2 text-sm text-slate-600">

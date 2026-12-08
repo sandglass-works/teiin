@@ -50,7 +50,7 @@ export default function ManagePage() {
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-6 px-5 py-8 text-slate-900">
       <PageHeading key="manage" title="幹事用の募集管理" className="text-2xl font-bold" />
-      <section className="grid gap-2 rounded-2xl border border-slate-200 p-4">
+      <section className="grid grid-cols-1 gap-2 rounded-2xl border border-slate-200 p-4">
         <p
           role="status"
           className={`w-fit rounded-full px-3 py-1 text-sm font-bold ${event.closed ? "bg-slate-100 text-slate-700" : "bg-confirmed-surface text-confirmed"}`}
@@ -60,7 +60,9 @@ export default function ManagePage() {
         <h2 className="text-2xl font-bold break-words">{event.title}</h2>
         <p className="flex items-center gap-2">
           <CalendarIcon className="size-5 shrink-0" />
-          <time dateTime={event.startsAt}>{formatStartsAt(event.startsAt)}</time>
+          <time className="min-w-0 wrap-anywhere" dateTime={event.startsAt}>
+            {formatStartsAt(event.startsAt)}
+          </time>
         </p>
         <p className="flex items-center gap-2">
           <PlaceIcon className="size-5 shrink-0" />

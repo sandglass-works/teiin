@@ -476,7 +476,9 @@ describe("自分の申込", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(screen.getByText("ちなつ")).toBeDefined();
     expect(screen.getByText("12/5(土) 14:00")).toBeDefined();
-    expect(screen.getByRole("link", { name: "参加表: フットサル" }).getAttribute("href")).toBe(`/events/${EVENT.id}`);
+    expect(screen.getByRole("link", { name: /参加表:\s*フットサル.*市民体育館/ }).getAttribute("href")).toBe(
+      `/events/${EVENT.id}`,
+    );
     const privateLink = screen.getByRole<HTMLInputElement>("textbox", {
       name: "本人用の取り消しリンク",
       description: "他の人には共有しないでください。",
@@ -493,7 +495,7 @@ describe("自分の申込", () => {
   it("再取得で参加確定に繰り上がっても参加表のリンクにフォーカスが残る", async () => {
     serve(entryPage({ ...ENTRY, status: "WAITLISTED", waitingNumber: 1 }));
     open(`/entries/${ENTRY.token}`);
-    const link = await screen.findByRole("link", { name: "参加表: フットサル" });
+    const link = await screen.findByRole("link", { name: /参加表:\s*フットサル.*市民体育館/ });
     link.focus();
 
     serve(entryPage(ENTRY));
