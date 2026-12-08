@@ -53,6 +53,12 @@ class DatabaseRoleTests {
             assertThat(sql.executeUpdate("UPDATE event SET entry_count = entry_count + 1 WHERE id = 'created'"))
                     .isOne();
             assertThat(sql.executeUpdate("""
+                    UPDATE event SET title = '練習会', starts_at = now(), place = '広場', capacity = 8
+                     WHERE id = 'created'
+                    """)).isOne();
+            assertThat(sql.executeUpdate("UPDATE event SET closed = true WHERE id = 'created'"))
+                    .isOne();
+            assertThat(sql.executeUpdate("""
                     INSERT INTO entry (token, event_id, seq, request_id, name)
                     VALUES ('first', 'created', 1, gen_random_uuid(), 'あおい')
                     """)).isOne();
@@ -62,6 +68,7 @@ class DatabaseRoleTests {
                 "CREATE DATABASE forbidden",
                 "DROP TABLE entry",
                 "DELETE FROM event",
+                "UPDATE event SET organizer_token = 'another-token'",
                 "UPDATE flyway_schema_history SET success = false"
             }) {
                 assertThat(assertThrows(SQLException.class, () -> sql.execute(denied))
