@@ -82,6 +82,9 @@ tasks.withType<Test>().configureEach {
     inputs.files("../frontend/src/api/openapi.json").withPathSensitivity(PathSensitivity.NONE)
     systemProperty("teiin.openapi.spec", "../frontend/src/api/openapi.json")
     systemProperty("teiin.openapi.update", providers.gradleProperty("openapiUpdate").isPresent)
+    // 手元のサンプルの募集（`pnpm db:seed`）。いまの表に流せて、見せたい状態になるかを SampleDataTests が確かめる。
+    inputs.files("../scripts/seed/sample.sql").withPathSensitivity(PathSensitivity.NONE)
+    systemProperty("teiin.seed.sql", "../scripts/seed/sample.sql")
     testLogging {
         events("failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

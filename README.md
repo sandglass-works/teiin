@@ -17,6 +17,16 @@ docker compose --profile app up --build
 
 http://localhost:3000 を開く。止めるのは `Ctrl-C`、片づけるのは `docker compose --profile app down`。
 
+起こすたびに、サンプルの募集が3つ入る（最初の状態に戻る）。
+
+| 開くページ                                      | 見えるもの                                                                        |
+| ----------------------------------------------- | --------------------------------------------------------------------------------- |
+| http://localhost:3000/events/sample-full        | 定員ちょうど。8/8 で、次の申込からキャンセル待ちになる                            |
+| http://localhost:3000/events/sample-waitlist    | キャンセル待ちあり。8/8 と、待ちの 3 人が申込順に並ぶ                             |
+| http://localhost:3000/events/sample-promoted    | 辞退で繰り上がった後。4/4 と待ち 1 人（2 番目が辞退し、待ちの先頭が繰り上がった） |
+| http://localhost:3000/entries/sample-promoted-6 | 本人用のページ。待ちの 1 番目の参加者が見るもの                                   |
+| http://localhost:3000/entries/sample-promoted-1 | 本人用のページ。参加確定の参加者が辞退すると、待ちの先頭が繰り上がる              |
+
 ## 開発
 
 | 要るもの     | 版の決まり方                                                                                                               |
@@ -30,6 +40,7 @@ pnpm install
 cp .env.example .env
 pnpm dev        # PostgreSQL を起こし、画面（http://localhost:5173）と API（8080）を立てる
 pnpm dev:stop   # この作業場所の dev サーバーだけを止める
+pnpm db:seed    # サンプルの募集（上の表と同じ3つ）を入れ直す。`pnpm dev` を一度立てた後に。開く先は実行結果に出る
 pnpm gate       # CI と同じ品質ゲートを手元で回す（任意。画面・API・道具のテストと検査）
 pnpm be check   # API だけ（Gradle の check）
 pnpm api:types  # API を変えたら、画面の型（OpenAPI から作る）を書き直す
