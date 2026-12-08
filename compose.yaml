@@ -2,6 +2,7 @@
 #
 #   開発: `pnpm db:up` で db だけを起こし、API と画面は `pnpm dev` で手元に立てる。
 #   一式: `docker compose --profile app up --build` で db・api・web を起こし、http://localhost:3000 を開く。
+#         seed がサンプルの募集を入れて終わる（README の「試す」）。
 #
 # プロジェクト名を `teiin` に固定している。worktree の中で compose を叩いても別の db が立たず、
 # 本体のクローンと同じコンテナ（teiin-db）を指す。database は worktree ごとに分ける（docs/worktree.md）。
@@ -49,6 +50,29 @@ services:
       - "127.0.0.1:${APP_PORT:-3000}:80"
     depends_on:
       - api
+
+  # サンプルの募集を入れて終わる（開発では `pnpm db:seed` が同じ SQL を流す）。
+  # 表は API の起動時にできるので、API が応えるまで待ってから流す。起こすたびにサンプルは最初の状態に戻る。
+  seed:
+    profiles: [app]
+    # db と同じイメージ（psql を使うだけ。ずれると tests/postgres-version.test.ts が落ちる）。
+    image: postgres:19-alpine
+    environment:
+      PGHOST: db
+      PGDATABASE: teiin
+      PGUSER: teiin
+      PGPASSWORD: teiin
+    volumes:
+      - ./scripts/seed/sample.sql:/seed/sample.sql:ro
+    depends_on:
+      - api
+    restart: "no"
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        until wget -q -O /dev/null http://api:8080/actuator/health 2>/dev/null; do sleep 1; done
+        psql -v ON_ERROR_STOP=1 -X -q --single-transaction -f /seed/sample.sql
+        echo "サンプルの募集を入れた: http://localhost:${APP_PORT:-3000}/events/sample-full ・ sample-waitlist ・ sample-promoted"
 
 volumes:
   db-data-19:

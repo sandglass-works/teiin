@@ -17,7 +17,7 @@
 | `backend/`                      | API。Gradle のプロジェクト（`pnpm be <タスク>` で呼ぶ）              |
 | `frontend/`                     | 画面。pnpm の workspace の1つ                                        |
 | `compose.yaml`                  | 手元の PostgreSQL（`pnpm db:up`）と、一式を起こす `app` プロファイル |
-| `scripts/`                      | dev サーバー・worktree・品質ゲート                                   |
+| `scripts/`                      | dev サーバー・worktree・品質ゲート・サンプルの募集（`seed/`）        |
 | `.claude/`・`.codex/`・`tests/` | エージェントの指示と歯止め、それを固定するテスト                     |
 
 ## API
@@ -111,6 +111,7 @@ API のコード ──springdoc──> /api/openapi.json ──OpenApiSpecTests
 - Docker（compose の PostgreSQL と、API のテストの Testcontainers）。
 - 手元の DB の volume は PostgreSQL のメジャー版ごとに分ける（`db-data-19`）。postgres のイメージは古い版のデータが残る volume では起動しないため。版を上げると空の DB で作り直し、古い volume（例: `teiin_db-data`）は人が `docker volume rm` で消す。
 - 公開はしない。手元の Docker で一式を起こして試す（`docker compose --profile app up --build`）。
+- サンプルの募集は `scripts/seed/sample.sql` の1本。開発では `pnpm db:seed` が、一式では compose の `seed` が同じ SQL を流す。Flyway のマイグレーションにも API のイメージにも入れない（募集の ID と取り消しリンクの値が固定で推測できるため、手元の DB にだけ流す）。いまの表に流せることは `SampleDataTests` が確かめる。
 
 ## 道具が2種類ある理由
 

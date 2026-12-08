@@ -13,8 +13,12 @@ import { readSource } from "./lib/sources.ts";
 const COMPOSE = "compose.yaml";
 const TESTCONTAINERS = "backend/src/test/java/teiin/TestcontainersConfiguration.java";
 
+function composeImage(text: string, service: string): string | undefined {
+  return new RegExp(`^ {2}${service}:\\n(?: {4}.*\\n)*? {4}image: (\\S+)$`, "m").exec(text)?.[1];
+}
+
 function composeDbImage(text: string): string | undefined {
-  return /^ {2}db:\n(?: {4}.*\n)*? {4}image: (\S+)$/m.exec(text)?.[1];
+  return composeImage(text, "db");
 }
 
 /** db がマウントしている volume の名前。 */
@@ -53,6 +57,14 @@ describe("PostgreSQL の版", () => {
       tests,
       `${TESTCONTAINERS} の POSTGRES_IMAGE を ${COMPOSE} の db（${compose}）と同じにする。Dependabot は compose の側しか上げない`,
     ).toBe(compose);
+  });
+
+  it("サンプルを入れる seed も db と同じイメージを使う（psql の版を db とそろえる）", () => {
+    const text = readSource(COMPOSE);
+    expect(composeImage("services:\n  seed:\n    # c\n    image: postgres:1-alpine\n", "seed")).toBe(
+      "postgres:1-alpine",
+    );
+    expect(composeImage(text, "seed"), `${COMPOSE} の seed の image を db と同じにする`).toBe(composeDbImage(text));
   });
 
   it("db の volume 名がメジャー版を持つ（版を上げたら新しい volume で作り直す）", () => {
