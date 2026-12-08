@@ -178,6 +178,12 @@ class EntryApiTests {
                 post(id, Map.of()))) {
             assertThat(result.getResponse().getHeader("Cache-Control")).isEqualTo("no-store");
         }
+        var unacceptable = mvc.get()
+                .uri("/api/entries/{token}", token)
+                .accept(MediaType.TEXT_PLAIN)
+                .exchange();
+        assertThat(unacceptable).hasStatus(HttpStatus.NOT_ACCEPTABLE);
+        assertThat(unacceptable.getResponse().getHeader("Cache-Control")).isEqualTo("no-store");
         var shared = mvc.get().uri("/api/events/{id}/entries", id).exchange();
         assertThat(shared.getResponse().getHeader("Cache-Control")).isNotEqualTo("no-store");
     }
