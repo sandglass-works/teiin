@@ -10,6 +10,7 @@ async function createEvent(page: Page): Promise<string> {
   await page.getByLabel("場所").fill("市民体育館");
   await page.getByLabel("定員").fill("1");
   await page.getByRole("button", { name: "作る" }).click();
+  await page.getByRole("link", { name: "参加表を開く" }).click();
   await expect(page).toHaveURL(/\/events\/[A-Za-z0-9_-]{22}$/);
   return page.url();
 }

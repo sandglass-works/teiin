@@ -1,5 +1,5 @@
 import { generatePath, redirect, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
-import { api, call } from "./api/client.ts";
+import { api, ApiError, call } from "./api/client.ts";
 import { actionFailure, formFailure } from "./failure.ts";
 import { stripText } from "./formText.ts";
 import { PATHS } from "./paths.ts";
@@ -19,7 +19,8 @@ export async function createEntryAction({ params, request }: ActionFunctionArgs)
     rememberEntry(entry);
     return redirect(generatePath(PATHS.entry, { entryToken: entry.token }));
   } catch (error) {
-    // 入力はフォームに残したまま、その場で失敗を見せる。同じ requestId で送り直せるので、押し直しても二重にならない。
+    // 開いたあとで締め切られたら、参加表を読み直して締切済みの状態に移る。
+    if (error instanceof ApiError && error.status === 409 && error.problem?.["code"] === "event-closed") return null;
     return formFailure(error, ["name"]);
   }
 }

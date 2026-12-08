@@ -30,8 +30,8 @@ test("無いページは「見つかりません」", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1, name: "見つかりません" })).toBeFocused();
 });
 
-test("幹事用リンクを開くと募集管理の見出しに着く", async ({ page }) => {
+test("無効な幹事用リンクは見つからないことを伝える", async ({ page }) => {
   await page.goto("/manage/test-organizer-token");
-  await expect(page).toHaveTitle("幹事用の募集管理 | teiin");
-  await expect(page.getByRole("heading", { level: 1, name: "幹事用の募集管理" })).toBeFocused();
+  await expect(page).toHaveTitle("見つかりません | teiin");
+  await expect(page.getByRole("heading", { level: 1, name: "見つかりません" })).toBeFocused();
 });

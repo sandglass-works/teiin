@@ -94,6 +94,63 @@ class EventApiTests {
     }
 
     @Test
+    void 公開の募集IDでは幹事の操作ができず_幹事用リンクだけで編集と締切ができる() {
+        var created = post(draft(UUID.randomUUID()));
+        assertThat(created).hasStatus(HttpStatus.CREATED);
+        assertThat(created.getResponse().getHeader("Cache-Control")).isEqualTo("no-store");
+        var body = JSON.readTree(created.getResponse().getContentAsByteArray());
+        String id = body.get("id").asString();
+        String token = body.get("organizerToken").asString();
+        assertThat(token).isNotBlank().isNotEqualTo(id);
+        var details = Map.of("title", " 練習会 ", "place", "公園", "startsAt", STARTS_AT, "capacity", 2);
+
+        for (var result : List.of(
+                mvc.get().uri("/api/manage/{t}", id).exchange(),
+                edit(id, details),
+                mvc.put().uri("/api/manage/{t}/closure", id).exchange())) {
+            assertThat(result).hasStatus(HttpStatus.NOT_FOUND);
+            assertThat(result.getResponse().getHeader("Cache-Control")).isEqualTo("no-store");
+        }
+
+        var managed = mvc.get().uri("/api/manage/{t}", token).exchange();
+        assertThat(managed).hasStatusOk().bodyJson().extractingPath("$.closed").isEqualTo(false);
+        assertThat(managed.getResponse().getHeader("Cache-Control")).isEqualTo("no-store");
+        assertThat(edit(token, Map.of("capacity", 0))).hasStatus(HttpStatus.BAD_REQUEST);
+        assertThat(edit(token, details))
+                .hasStatusOk()
+                .bodyJson()
+                .extractingPath("$.title")
+                .isEqualTo("練習会");
+        for (int i = 0; i < 2; i++) {
+            assertThat(mvc.put().uri("/api/manage/{t}/closure", token))
+                    .hasStatusOk()
+                    .bodyJson()
+                    .extractingPath("$.closed")
+                    .isEqualTo(true);
+        }
+        assertThat(edit(token, details))
+                .hasStatusOk()
+                .bodyJson()
+                .extractingPath("$.closed")
+                .isEqualTo(true);
+        var shared = mvc.get().uri("/api/events/{id}", id).exchange();
+        assertThat(shared).hasStatusOk();
+        var event = JSON.readTree(shared.getResponse().getContentAsByteArray());
+        assertThat(event.has("organizerToken")).isFalse();
+        assertThat(event.toString()).doesNotContain(token);
+        assertThat(event.get("closed").asBoolean()).isTrue();
+        assertThat(event.get("capacity").asInt()).isEqualTo(2);
+    }
+
+    MvcTestResult edit(String token, Map<String, ?> details) {
+        return mvc.put()
+                .uri("/api/manage/{t}", token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JSON.writeValueAsString(details))
+                .exchange();
+    }
+
+    @Test
     void IDは128ビットの乱数で_作るたびに違う() {
         String a = createdId(draft(UUID.randomUUID()));
         String b = createdId(draft(UUID.randomUUID()));
@@ -149,7 +206,7 @@ class EventApiTests {
     void 同じ送信が同時に届いても募集は1つ() throws Exception {
         UUID requestId = UUID.randomUUID();
         NewEvent same = new NewEvent(requestId, "フットサル", Instant.parse(STARTS_AT), "市民体育館", 8);
-        List<Callable<Event>> tasks = new ArrayList<>();
+        List<Callable<CreatedEvent>> tasks = new ArrayList<>();
         for (int i = 0; i < 8; i++) {
             tasks.add(() -> store.create(same));
         }

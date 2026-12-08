@@ -52,6 +52,7 @@ export async function call<D, E>(request: Promise<{ data?: D; error?: E; respons
 function asProblem(body: unknown): Problem | undefined {
   if (typeof body !== "object" || body === null) return undefined;
   const { status, title, type } = body as Partial<Record<keyof Problem, unknown>>;
-  if (typeof status !== "number" || typeof title !== "string" || typeof type !== "string") return undefined;
+  if (typeof status !== "number" || typeof title !== "string" || (type !== undefined && typeof type !== "string"))
+    return undefined;
   return body as Problem;
 }

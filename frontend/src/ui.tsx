@@ -166,9 +166,9 @@ export function ChevronIcon({ className }: { className: string }) {
 }
 
 /** リンクと、それを写すボタン。写せない環境（http で開いたときなど）でも、欄から選んで写せる。 */
-export function CopyLink({ link, kind }: { link: string; kind: "event" | "entry" }) {
-  const privateLink = kind === "entry";
-  const label = privateLink ? "本人用の取り消しリンク" : "募集リンク";
+export function CopyLink({ link, kind }: { link: string; kind: "event" | "entry" | "organizer" }) {
+  const privateLink = kind !== "event";
+  const label = { event: "募集リンク", entry: "本人用の取り消しリンク", organizer: "幹事用リンク" }[kind];
   const LinkMark = privateLink ? LockIcon : LinkIcon;
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -217,7 +217,9 @@ export function CopyLink({ link, kind }: { link: string; kind: "event" | "entry"
       </div>
       {privateLink && (
         <p id={`${id}-notice`} className="mt-2 text-sm text-slate-700">
-          他の人には共有しないでください。
+          {kind === "organizer"
+            ? "編集と締切に使います。幹事だけで保管してください。"
+            : "他の人には共有しないでください。"}
         </p>
       )}
       <p role="status" className={state === "failed" ? "mt-2 text-sm font-bold text-rose-700" : "sr-only"}>
