@@ -144,7 +144,7 @@ class EntryApiTests {
         JsonNode entry = json(result);
         String token = entry.get("token").asString();
         // 16 バイトを URL に載る Base64（パディング無し）にすると 22 文字。
-        assertThat(token).matches("[A-Za-z0-9_-]{22}");
+        assertThat(token).matches("[A-Za-z0-9_-]{22}").isNotEqualTo(eventId);
         assertThat(result.getResponse().getHeader("Location")).isEqualTo("/api/entries/" + token);
         // 前後の空白は落として持つ。
         assertThat(entry.get("name").asString()).isEqualTo("あおい");
