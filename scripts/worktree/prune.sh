@@ -170,7 +170,8 @@ while IFS= read -r b <&3; do
   wt=$(printf '%s\n' "$worktrees" | awk -F'\t' -v b="$b" '$1 == b { print $2; exit }')
   if [ -n "$wt" ]; then
     [ "$wt" != "$main" ] || continue
-    busy=$(wt_busy_pids "$wt" "$$")
+    memo_reason=$(wt_check_memos "$wt") || { keep "$b" "$memo_reason"; continue; }
+    busy=$(wt_busy_pids "$wt" "$$") || { keep "$b" "プロセスを確認できないため worktree を残した"; continue; }
     if [ -n "$busy" ]; then
       keep "$b" "worktree ${wt} の中でプロセスが動いている（PID: $(printf '%s' "$busy" | tr '\n' ' ')）"
       continue

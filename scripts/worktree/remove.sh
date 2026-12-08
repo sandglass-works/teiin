@@ -10,7 +10,7 @@
 #   1. その worktree の dev サーバー（.env の WEB_PORT・SERVER_PORT で listen していて、cwd がその worktree の中のもの）を止める
 #   2. ほかにまだ中で動いているプロセス（cwd がその中）があれば、何も消さずに終わる
 #   3. git worktree remove（**--force は付けない**。未コミットの変更か追跡外のファイルがあれば git が断る＝何も消さない）
-#   4. その worktree の database（wt_<名前>）を DROP DATABASE
+#   4. worktree の登録と所有情報が一致した database を DROP DATABASE
 #
 # ブランチは消さない（push 済みの作業や PR の元なので）。node_modules と build はディレクトリごと消える。
 set -uo pipefail
@@ -83,15 +83,35 @@ case "$(pwd -P)/" in
     ;;
 esac
 
+wt_lock_resources "$main" || exit 1
+memo_reason=$(wt_check_memos "$path") || { say "$memo_reason"; exit 1; }
+
 # 1. dev サーバー（cwd がこの worktree の中のものだけ。ポートは持ち主の証明にならない）。
 bash "$HERE/../dev-stop.sh" --root "$path" >&2 || true
 
 # 2. まだ中で動いているプロセスがあれば消さない。消すと動いている側はファイルを見失って黙って止まる。
 sleep 1
-busy=$(wt_busy_pids "$path" "$$")
+busy=$(wt_busy_pids "$path" "$$") || { say "プロセスを確認できないため worktree を残した"; exit 1; }
 if [ -n "$busy" ]; then
   say "${path} の中でまだプロセスが動いているので残した（PID: $(printf '%s' "$busy" | tr '\n' ' ')）。終わってからやり直す"
   exit 1
+fi
+
+# 登録は worktree と一緒に消えるので先に読む。未登録の旧 database は人の確認に委ねる。
+record=$(wt_db_record "$path") || exit 1
+db=""
+if [ -f "$record" ]; then
+  if ! read -r db owner <"$record" || ! [[ "$db" =~ ^wt_[a-z0-9_]{1,60}$ && "$owner" =~ ^[a-f0-9]{32}$ ]]; then
+    say "所有情報を読めないため worktree と database を残した"
+    exit 1
+  fi
+  remote=$(wt_db_owner "$db") || { say "database の所有者を確認できないため worktree を残した"; exit 1; }
+  if [ "$remote" != "teiin-worktree:$owner" ]; then
+    say "所有情報が一致しない database は残す"
+    db=""
+  fi
+elif [ -n "$(wt_configured_db "$path")" ]; then
+  say "所有情報が未登録の database は残す"
 fi
 
 # 3. worktree 本体。変更が残っていれば git が断る＝何も消さない。
@@ -101,16 +121,8 @@ if ! git -C "$main" worktree remove "$path" >&2; then
 fi
 say "${path} を消した（ブランチは残してある）"
 
-# 4. database（名前で1つだけ）。
-db=$(wt_db_name "$(basename "$path")")
-case "$db" in wt_?*) ;; *)
-  say "database 名 '${db}' が wt_ で始まらないので消さない"
-  exit 1
-  ;;
-esac
-if wt_db_ready; then
-  wt_psql "DROP DATABASE IF EXISTS ${db} WITH (FORCE)" >&2 && say "database ${db} を消した"
-else
-  say "DB コンテナ ${WT_DB_CONTAINER} が動いていないので database ${db} は残った（残っても他の worktree には効かない。消すならコンテナを起こして人が DROP DATABASE ${db}）"
-  exit 1
+# 4. 自分が作った database を1件だけ片づける。
+if [ -n "$db" ]; then
+  wt_psql "DROP DATABASE IF EXISTS ${db} WITH (FORCE)" >&2 || exit 1
+  say "database ${db} を消した"
 fi

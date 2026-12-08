@@ -1,6 +1,7 @@
 import { generatePath, replace, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
-import { api, ApiError, call } from "./api/client.ts";
-import { classify, type Failure } from "./failure.ts";
+import { api, call } from "./api/client.ts";
+import { actionFailure } from "./failure.ts";
+import { stripText } from "./formText.ts";
 import { PATHS } from "./paths.ts";
 
 /** 日時は日本時間で入れて見せる（API とは UTC でやりとりする）。 */
@@ -42,16 +43,16 @@ export function newRequestId(): string {
 const text = (form: FormData, name: string) => String(form.get(name) ?? "");
 
 /** 募集を作る（`/` の送信）。作れたら参加表へ移る。戻るで入力の画面に戻らないよう、履歴は置き換える。 */
-export async function createEventAction({ request }: ActionFunctionArgs): Promise<Response | { failure: Failure }> {
+export async function createEventAction({ request }: ActionFunctionArgs) {
   const form = await request.formData();
   try {
     const event = await call(
       api.POST("/api/events", {
         body: {
           requestId: text(form, "requestId"),
-          title: text(form, "title"),
+          title: stripText(text(form, "title")),
           startsAt: toStartsAt(text(form, "startsAt")),
-          place: text(form, "place"),
+          place: stripText(text(form, "place")),
           capacity: Number(text(form, "capacity")),
         },
         signal: request.signal,
@@ -60,8 +61,7 @@ export async function createEventAction({ request }: ActionFunctionArgs): Promis
     return replace(generatePath(PATHS.event, { eventId: event.id }));
   } catch (error) {
     // 入力はフォームに残したまま、その場で失敗を見せる。同じ requestId で送り直せるので、押し直しても二重にならない。
-    if (error instanceof ApiError) return { failure: classify(error) };
-    throw error;
+    return actionFailure(error);
   }
 }
 

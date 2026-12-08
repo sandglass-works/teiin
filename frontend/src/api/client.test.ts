@@ -1,6 +1,6 @@
 import createClient from "openapi-fetch";
 import { describe, expect, it } from "vitest";
-import { ApiError, call, type Problem } from "./client.ts";
+import { ApiError, ApiResponseError, call, type Problem } from "./client.ts";
 
 /** 型つきで呼べることを確かめるための、小さな API の形。 */
 interface TestPaths {
@@ -54,6 +54,16 @@ describe("call", () => {
     expect(error).toMatchObject({ status: 502, problem: undefined });
   });
 
+  it.each([
+    ["HTML", new Response("<html>OK</html>")],
+    ["途中で切れた JSON", new Response('{"name":', { headers: { "Content-Length": "8" } })],
+    ["本文なし", new Response(null)],
+    ["204", new Response(null, { status: 204 })],
+    ["JSON の null", Response.json(null)],
+  ])("本文必須の成功応答が %s なら応答形式エラーになる", async (_description, response) => {
+    await expect(getThing(clientReturning(() => response))).rejects.toThrow(ApiResponseError);
+  });
+
   it("API に届かなければ状態コード 0 の ApiError にする", async () => {
     const unreachable = clientReturning(() => Promise.reject(new TypeError("Failed to fetch")));
     const error = await getThing(unreachable).catch((e: unknown) => e);
@@ -63,6 +73,6 @@ describe("call", () => {
   it("取り消した呼び出しは ApiError にしない", async () => {
     const aborted = clientReturning(() => Promise.reject(new DOMException("aborted", "AbortError")));
     const error = await getThing(aborted).catch((e: unknown) => e);
-    expect(error).not.toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ name: "AbortError" });
   });
 });

@@ -55,7 +55,9 @@ function repoWithWorktree(name = "1-trial", branch = "feat/1-trial") {
   const main = join(base, "app");
   execFileSync("git", ["init", "-q", "-b", "main", main], { env: childEnv(), timeout: SCRIPT_TIMEOUT });
   writeFileSync(join(main, "README.md"), "x\n");
-  writeFileSync(join(main, ".gitignore"), ".env\n.claude/worktrees/\n");
+  mkdirSync(join(main, "personal-memos"));
+  writeFileSync(join(main, "personal-memos", ".gitkeep"), "");
+  writeFileSync(join(main, ".gitignore"), ".env\n.claude/worktrees/\n/personal-memos/*\n!/personal-memos/.gitkeep\n");
   git(main, "add", ".");
   git(main, "-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-q", "-m", "init");
   const wt = addWorktree(main, name, branch);
@@ -126,6 +128,11 @@ describe("名前から決まるもの（lib.sh）", () => {
     expect(name.length).toBeLessThanOrEqual(63);
   });
 
+  it("記号・大文字・長い共通接頭辞の違いを database 名に残す", () => {
+    const names = ["Dash.name", "dash_name", "dash-name", ...["a", "b"].map((end) => "long".repeat(20) + end)];
+    expect(new Set(names.map((name) => lib("wt_db_name", name))).size).toBe(names.length);
+  });
+
   it("スロットごとのポートは本体の既定（5173・8080）と重ならない", () => {
     expect(lib("wt_slot_ports", "1")).toBe("5201 8101");
     expect(lib("wt_slot_ports", "99")).toBe("5299 8199");
@@ -171,7 +178,9 @@ describe("worktree の .env（env-init.sh）", () => {
       const r = init(wt);
       expect(r.status).toBe(0);
       const env = envOf(wt);
-      expect(valueOf(env, "SPRING_DATASOURCE_URL")).toBe("jdbc:postgresql://localhost:5432/wt_1_trial");
+      expect(valueOf(env, "SPRING_DATASOURCE_URL")).toMatch(
+        /^jdbc:postgresql:\/\/localhost:5432\/wt_1_trial_[0-9a-f]{24}$/,
+      );
       expect(env).not.toContain("localhost:5432/teiin");
       expect(env).not.toMatch(/^WEB_PORT=5173$/m);
       expect(env).not.toMatch(/^SERVER_PORT=8080$/m);
@@ -193,7 +202,35 @@ describe("worktree の .env（env-init.sh）", () => {
       const [a, b] = [envOf(wt), envOf(second)];
       expect(valueOf(a, "WEB_PORT")).not.toBe(valueOf(b, "WEB_PORT"));
       expect(valueOf(a, "SERVER_PORT")).not.toBe(valueOf(b, "SERVER_PORT"));
-      expect(valueOf(b, "SPRING_DATASOURCE_URL")).toMatch(/\/wt_2_other$/);
+      expect(valueOf(b, "SPRING_DATASOURCE_URL")).toMatch(/\/wt_2_other_[0-9a-f]{24}$/);
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    "同時に初期化しても別の組を確保し、再実行で割り当てを保つ",
+    async () => {
+      const { main, wt } = repoWithWorktree();
+      writeMainEnv(main);
+      const second = addWorktree(main, "2-other", "feat/2-other");
+      const bin = mkdtempSync(join(tmpdir(), "teiin-port-"));
+      writeFileSync(join(bin, "lsof"), "#!/bin/sh\nsleep 0.2\nexit 1\n", { mode: 0o755 });
+      const run = (path: string) =>
+        new Promise<number | null>((resolve, reject) => {
+          const child = spawn("bash", [ENV_INIT, "--root", path], {
+            cwd: path,
+            env: childEnv({ PATH: `${bin}:${process.env.PATH}` }),
+            timeout: SCRIPT_TIMEOUT,
+          });
+          child.on("error", reject);
+          child.on("close", resolve);
+        });
+      expect(await Promise.all([run(wt), run(second)])).toEqual([0, 0]);
+      const original = envOf(wt);
+      expect(valueOf(original, "WEB_PORT")).not.toBe(valueOf(envOf(second), "WEB_PORT"));
+      expect(valueOf(original, "SERVER_PORT")).not.toBe(valueOf(envOf(second), "SERVER_PORT"));
+      expect(init(wt).status).toBe(0);
+      expect(envOf(wt)).toBe(original);
     },
     TEST_TIMEOUT,
   );
@@ -230,6 +267,35 @@ describe("worktree の .env（env-init.sh）", () => {
   );
 
   it(
+    "設定を確定する前に中断しても、元の設定を残して別の作業場所から割り当てを再開できる",
+    () => {
+      const { main, wt } = repoWithWorktree();
+      writeMainEnv(main);
+      const second = addWorktree(main, "2-other", "feat/2-other");
+      const bin = mkdtempSync(join(tmpdir(), "teiin-port-interrupt-"));
+      writeFileSync(join(bin, "mv"), '#!/bin/sh\nkill -TERM "$PPID"\nexit 1\n', { mode: 0o755 });
+      writeFileSync(join(wt, ".env"), "WEB_PORT=5207\n");
+      const interrupted = inDir(wt, "bash", [ENV_INIT, "--root", wt], { PATH: `${bin}:${process.env.PATH}` });
+      expect(interrupted.status).not.toBe(0);
+      expect(envOf(wt)).toBe("WEB_PORT=5207\n");
+      expect(init(second).status).toBe(0);
+      expect(init(wt).status).toBe(0);
+      expect(valueOf(envOf(wt), "SERVER_PORT")).not.toBe(valueOf(envOf(second), "SERVER_PORT"));
+    },
+    TEST_TIMEOUT,
+  );
+
+  it("片方だけ設定済みでも、別の作業場所と重なる値は確定しない", () => {
+    const { main, wt } = repoWithWorktree();
+    writeMainEnv(main);
+    const second = addWorktree(main, "2-other", "feat/2-other");
+    writeFileSync(join(wt, ".env"), "WEB_PORT=5207\n");
+    writeFileSync(join(second, ".env"), "WEB_PORT=5207\nSERVER_PORT=8107\n");
+    expect(init(wt).status).not.toBe(0);
+    expect(envOf(wt)).toBe("WEB_PORT=5207\n");
+  });
+
+  it(
     "既にある .env は上書きせず、足りないキーだけを足す",
     () => {
       const { main, wt } = repoWithWorktree();
@@ -240,7 +306,7 @@ describe("worktree の .env（env-init.sh）", () => {
       expect(env).toMatch(/^WEB_PORT=5207$/m);
       expect(env).toMatch(/^MY_OWN=keep$/m);
       expect(valueOf(env, "SERVER_PORT")).toMatch(/^81\d\d$/);
-      expect(valueOf(env, "SPRING_DATASOURCE_URL")).toMatch(/\/wt_1_trial$/);
+      expect(valueOf(env, "SPRING_DATASOURCE_URL")).toMatch(/\/wt_1_trial_[0-9a-f]{24}$/);
     },
     TEST_TIMEOUT,
   );
@@ -344,6 +410,65 @@ describe("片づけ（remove.sh）", () => {
       const { main, wt } = repoWithWorktree();
       rm(main, "1-trial");
       expect(existsSync(wt)).toBe(false);
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    "同じ旧名に当たる別々の DB のうち、所有情報が一致する方だけ削除する",
+    () => {
+      const { main, wt } = repoWithWorktree("event-A");
+      writeMainEnv(main);
+      const second = addWorktree(main, "event_A", "feat/2-other");
+      const dir = mkdtempSync(join(tmpdir(), "teiin-db-fixture-"));
+      const extra = { PATH: `${dir}:${process.env.PATH}`, FIXTURE_DATABASES: dir };
+      // ダミーの database と所有コメントをファイルに保存し、実際の DB を起動せずに作成・照合・削除を通す。
+      writeFileSync(
+        join(dir, "docker"),
+        `#!/usr/bin/env node
+const fs = require("node:fs");
+const path = require("node:path");
+const sql = process.argv.at(-1);
+const name = sql.match(/wt_[a-z0-9_]+/)?.[0];
+if (!name) process.exit(2);
+const file = path.join(process.env.FIXTURE_DATABASES, name);
+if (sql.startsWith("CREATE DATABASE")) fs.writeFileSync(file, "-", { flag: "wx" });
+else if (sql.startsWith("COMMENT ON DATABASE")) fs.writeFileSync(file, sql.match(/'([^']+)'$/)[1]);
+else if (sql.startsWith("SELECT")) { if (fs.existsSync(file)) console.log(fs.readFileSync(file, "utf8")); }
+else if (sql.startsWith("DROP DATABASE")) fs.unlinkSync(file);
+else process.exit(3);
+`,
+        { mode: 0o755 },
+      );
+      const ensure = (path: string, db: string) =>
+        inDir(path, "bash", ["-c", '. "$0"; wt_ensure_database "$1" "$2"', LIB, path, db], extra);
+      const createDb = (path: string) => {
+        expect(inDir(path, "bash", [ENV_INIT, "--root", path]).status).toBe(0);
+        const url = valueOf(envOf(path), "SPRING_DATASOURCE_URL") ?? "";
+        const db = url.slice(url.lastIndexOf("/") + 1);
+        expect(ensure(path, db).status).toBe(0);
+        expect(ensure(path, db).status).toBe(0);
+        return join(dir, db);
+      };
+      const firstDB = createDb(wt);
+      const secondDB = createDb(second);
+      const secondOwner = readFileSync(secondDB, "utf8");
+      expect(inDir(main, "bash", [REMOVE, wt], extra).status).toBe(0);
+      expect(existsSync(firstDB)).toBe(false);
+      expect(readFileSync(secondDB, "utf8")).toBe(secondOwner);
+      writeFileSync(secondDB, "別の所有者");
+      expect(inDir(main, "bash", [REMOVE, second], extra).status).toBe(0);
+      expect(readFileSync(secondDB, "utf8")).toBe("別の所有者");
+
+      const legacy = addWorktree(main, "legacy", "fix/3-legacy");
+      writeFileSync(join(legacy, ".env"), "SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/wt_legacy\n");
+      writeFileSync(join(dir, "wt_legacy"), "-");
+      expect(ensure(legacy, "wt_legacy").status).toBe(0);
+      const shared = addWorktree(main, "Legacy-copy", "fix/4-legacy");
+      writeFileSync(join(shared, ".env"), envOf(legacy));
+      expect(ensure(legacy, "wt_legacy").status).not.toBe(0);
+      expect(inDir(main, "bash", [REMOVE, legacy], extra).status).toBe(0);
+      expect(readFileSync(join(dir, "wt_legacy"), "utf8")).toBe("-");
     },
     TEST_TIMEOUT,
   );
@@ -521,6 +646,38 @@ describe("マージ済みの片づけ（prune.sh）", () => {
         expect(r.stderr).toContain("notes.md");
         expect(existsSync(wt)).toBe(true);
       }
+    },
+    TEST_TIMEOUT,
+  );
+
+  it.each(["個人メモ", "プロセスを確認できない"])(
+    "%s のときは dry-run・prune・手動削除で worktree とブランチを残す",
+    (reason) => {
+      const { main, wt } = repoWithWorktree();
+      const branch = "feat/1-trial";
+      const prs = [{ branch, oid: git(main, "rev-parse", branch) }];
+      const memo = join(wt, "personal-memos", "private-fixture.md");
+      const extra: Record<string, string> = {};
+      if (reason === "個人メモ") {
+        writeFileSync(memo, "ダミー");
+      } else {
+        const bin = mkdtempSync(join(tmpdir(), "teiin-lsof-"));
+        writeFileSync(join(bin, "lsof"), "#!/bin/sh\nexit 2\n", { mode: 0o755 });
+        extra.PATH = `${bin}:${process.env.PATH}`;
+      }
+      for (const args of [["--dry-run"], []]) {
+        const result = prune(main, prs, args, extra);
+        expect(result.stderr).toContain(reason);
+        expect(result.stderr).not.toContain("消す予定");
+        expect(result.stderr).not.toContain("private-fixture");
+      }
+      const manual = inDir(main, "bash", [REMOVE, wt], { ...NO_DB, ...extra });
+      expect(manual.status).not.toBe(0);
+      expect(manual.stderr).toContain(reason);
+      expect(manual.stderr).not.toContain("private-fixture");
+      expect(existsSync(wt)).toBe(true);
+      expect(git(main, "branch", "--list", branch)).toContain(branch);
+      if (reason === "個人メモ") expect(readFileSync(memo, "utf8")).toBe("ダミー");
     },
     TEST_TIMEOUT,
   );

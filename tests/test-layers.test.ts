@@ -4,7 +4,7 @@
  */
 import { matchesGlob } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { trackedTextFiles } from "./lib/sources.ts";
+import { trackedTextFiles, WORKTREES_DIR } from "./lib/sources.ts";
 
 interface Project {
   test?: { name?: string; include?: string[]; exclude?: string[] };
@@ -47,6 +47,14 @@ describe("テストの層", () => {
     expect(
       testFiles.filter((f) => nameOf(f) !== expected(f)).map((f) => `${f}（${nameOf(f) || "どの層でも走らない"}）`),
     ).toEqual([]);
+  });
+
+  it.each([WORKTREES_DIR, "personal-memos"])("%s のテストをどの層でも拾わない", async (dir) => {
+    for (const project of await projects(true)) {
+      for (const file of ["probe.test.ts", "probe.shell.test.ts"]) {
+        expect(runs(project, `${dir}/${file}`), project.test?.name).toBe(false);
+      }
+    }
   });
 
   it("shell の層は VITEST_SHELL のときだけ組む（pnpm test には混ぜない）", async () => {

@@ -76,17 +76,29 @@ tasks.withType<Test>().configureEach {
     useJUnitPlatform()
     // 手元の時刻帯で通ってしまう日時の不具合を拾うため、テストは UTC で回す。
     systemProperty("user.timezone", "UTC")
-    // 画面の型の元（OpenAPI）。API とずれていれば OpenApiSpecTests が落ちる。`-PopenapiUpdate` で回すと書き直す
-    // （`pnpm api:types` が使う）。ファイルを入力に数え、手で書き換えたときもテストを回し直させる。
-    // 置き場は相対パスで渡す（テストは backend/ で動く。絶対パスだと worktree ごとにキャッシュが分かれる）。
-    inputs.files("../frontend/src/api/openapi.json").withPathSensitivity(PathSensitivity.NONE)
-    systemProperty("teiin.openapi.spec", "../frontend/src/api/openapi.json")
-    systemProperty("teiin.openapi.update", providers.gradleProperty("openapiUpdate").isPresent)
-    // 手元のサンプルの募集（`pnpm db:seed`）。いまの表に流せて、見せたい状態になるかを SampleDataTests が確かめる。
-    inputs.files("../scripts/seed/sample.sql").withPathSensitivity(PathSensitivity.NONE)
-    systemProperty("teiin.seed.sql", "../scripts/seed/sample.sql")
     testLogging {
         events("failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
+}
+
+// 出力をキャッシュに含める。別の worktree で復元しても同じ API の契約を書き出せる。
+tasks.register<Test>("generateOpenApi") {
+    val testSources = sourceSets.test.get()
+    testClassesDirs = testSources.output.classesDirs
+    classpath = testSources.runtimeClasspath
+    filter { includeTestsMatching("teiin.api.OpenApiSpecTests") }
+    val generatedSpec = "build/generated/openapi.json"
+    systemProperty("teiin.openapi.output", generatedSpec)
+    outputs.file(generatedSpec).withPropertyName("openApiSpec")
+}
+
+tasks.test {
+    // 通常の検査は比較だけ。手で契約を書き換えた場合も回し直す。
+    val openApiSpec = "../frontend/src/api/openapi.json"
+    inputs.file(openApiSpec).withPathSensitivity(PathSensitivity.NONE)
+    systemProperty("teiin.openapi.spec", openApiSpec)
+    // 手元のサンプルの募集。いまの表に流せることを SampleDataTests が確かめる。
+    inputs.file("../scripts/seed/sample.sql").withPathSensitivity(PathSensitivity.NONE)
+    systemProperty("teiin.seed.sql", "../scripts/seed/sample.sql")
 }

@@ -290,6 +290,16 @@
             },
             "description" : "Not Found"
           },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "Conflict"
+          },
           "500" : {
             "content" : {
               "application/problem+json" : {
@@ -358,8 +368,10 @@
         "properties" : {
           "name" : {
             "type" : "string",
+            "description" : "前後の空白を除いた文字列",
             "maxLength" : 30,
-            "minLength" : 0
+            "minLength" : 1,
+            "pattern" : "^[^\\u0000]{1,30}$"
           },
           "requestId" : {
             "type" : "string",
@@ -379,8 +391,10 @@
           },
           "place" : {
             "type" : "string",
+            "description" : "前後の空白を除いた文字列",
             "maxLength" : 100,
-            "minLength" : 0
+            "minLength" : 1,
+            "pattern" : "^[^\\u0000]{1,100}$"
           },
           "requestId" : {
             "type" : "string",
@@ -392,8 +406,10 @@
           },
           "title" : {
             "type" : "string",
+            "description" : "前後の空白を除いた文字列",
             "maxLength" : 100,
-            "minLength" : 0
+            "minLength" : 1,
+            "pattern" : "^[^\\u0000]{1,100}$"
           }
         },
         "required" : [ "capacity", "place", "requestId", "startsAt", "title" ]

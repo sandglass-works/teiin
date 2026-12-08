@@ -20,7 +20,7 @@
     "db:up": "docker compose up -d --wait db",
     "db:seed": "bash scripts/seed.sh",
     "be": "bash scripts/gradle.sh",
-    "api:types": "bash scripts/gradle.sh test --tests teiin.api.OpenApiSpecTests -PopenapiUpdate && node scripts/api-types.ts",
+    "api:types": "bash scripts/gradle.sh generateOpenApi && cp backend/build/generated/openapi.json frontend/src/api/openapi.json && node scripts/api-types.ts",
     "e2e": "pnpm --filter frontend run e2e",
     "typecheck": "tsc --noEmit",
     "lint": "eslint --max-warnings 0 --cache-location node_modules/.cache/eslint/ .",

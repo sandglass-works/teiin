@@ -1,7 +1,7 @@
 /**
  * 品質ゲートの道具（tsc・eslint・prettier・vitest）が、使い捨ての作業ディレクトリを揃って無視することを固定する。
  *
- * 真実源は `.gitignore` の「末尾 / 付き」のディレクトリ。そこに1行足したら全部の道具が無視すべき、という規約にして、
+ * 真実源は `.gitignore` で「ディレクトリ全体」か「その直下全部」を除く指定。そこに1行足したら全部の道具が無視すべき、という規約にして、
  * 書き漏らしをここで落とす。道具ごとに除外の持ち方が違う（tsc は exclude・eslint は globalIgnores・
  * prettier は .gitignore を既定で読む）ので、判定は設定の文字列ではなく道具自身の答えで行う。
  * 漏れると、手元の使い捨てのスクリプトや別の worktree の写しで、手元のゲートだけが落ちる。
@@ -14,7 +14,6 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { readSource, REPO_ROOT, WORKTREES_DIR } from "./lib/sources.ts";
 import { parseTsconfig, readTsconfigJson } from "./lib/ts-project.ts";
-import vitestConfig from "../vitest.config.ts";
 
 /**
  * 道具ごとに個別に扱うと確かめた生成物。ここへ入れたものはこのテストの対象にしない。
@@ -27,7 +26,7 @@ const BUILD_OUTPUT_DIRS: Record<string, string> = {
 const gitignoreLines = () =>
   readSource(".gitignore")
     .split("\n")
-    .map((line) => line.trim())
+    .map((line) => line.trim().replace(/\/\*$/, "/"))
     .filter((line) => line !== "" && !line.startsWith("#") && !line.startsWith("!") && !line.includes("*"));
 
 const normalize = (line: string) => line.replace(/^\/+/, "").replace(/\/+$/, "");
@@ -42,11 +41,12 @@ const DIRS = [
 ];
 
 /** 使い捨てのスクリプトを置いた状況を模したパス（実在しなくてよい）。 */
-const probe = (dir: string) => join(REPO_ROOT, dir, "scratch-probe.ts");
+const probe = (dir: string) => join(REPO_ROOT, dir, "probe.test.ts");
 
 describe("品質ゲートの除外（使い捨ての作業ディレクトリ）", () => {
   it(".gitignore から対象を拾えている", () => {
     expect(DIRS).toContain("scratch");
+    expect(DIRS).toContain("personal-memos");
     expect(DIRS).toContain(WORKTREES_DIR);
   });
 
@@ -93,16 +93,5 @@ describe("品質ゲートの除外（使い捨ての作業ディレクトリ）"
       ignorePath: [join(REPO_ROOT, ".gitignore"), join(REPO_ROOT, ".prettierignore")],
     });
     expect(info.ignored, `prettier が "${dir}" を整形の対象にしている`).toBe(true);
-  });
-
-  it("vitest の全部の層が worktree の置き場のテストを拾わない", () => {
-    const projects = (vitestConfig.test?.projects ?? []) as { test?: { name?: string; exclude?: string[] } }[];
-    expect(projects).not.toEqual([]);
-    for (const project of projects) {
-      expect(
-        (project.test?.exclude ?? []).map((e) => e.replace(/\/\*\*$/, "")),
-        `vitest.config.ts の ${project.test?.name} の exclude に "${WORKTREES_DIR}" が無い（vitest の glob は . で始まるディレクトリにも入る）`,
-      ).toContain(WORKTREES_DIR);
-    }
   });
 });

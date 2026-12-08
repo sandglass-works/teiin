@@ -1,6 +1,7 @@
 package teiin.event;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static teiin.ConcurrentCalls.together;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -8,9 +9,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
+import java.util.concurrent.Callable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -114,6 +113,18 @@ class EventApiTests {
     }
 
     @Test
+    void 題と場所には前後の空白を落とした100コードポイントを保存できる() {
+        var body = new HashMap<String, Object>(draft(UUID.randomUUID()));
+        String limit = "𠮷".repeat(100);
+        body.put("title", " " + limit + "　");
+        body.put("place", limit);
+        var result = post(body);
+        assertThat(result).hasStatus(HttpStatus.CREATED);
+        assertThat(result).bodyJson().extractingPath("$.title").isEqualTo(limit);
+        assertThat(result).bodyJson().extractingPath("$.place").isEqualTo(limit);
+    }
+
+    @Test
     void 同じ送信を二度受けても募集は1つで_同じIDを返す() {
         UUID requestId = UUID.randomUUID();
         String first = createdId(draft(requestId));
@@ -126,26 +137,12 @@ class EventApiTests {
     void 同じ送信が同時に届いても募集は1つ() throws Exception {
         UUID requestId = UUID.randomUUID();
         NewEvent same = new NewEvent(requestId, "フットサル", Instant.parse(STARTS_AT), "市民体育館", 8);
-        int senders = 8;
-        var ready = new CountDownLatch(senders);
-        var go = new CountDownLatch(1);
-        List<Future<Event>> results = new ArrayList<>();
-        try (var pool = Executors.newFixedThreadPool(senders)) {
-            for (int i = 0; i < senders; i++) {
-                results.add(pool.submit(() -> {
-                    ready.countDown();
-                    go.await();
-                    return store.create(same);
-                }));
-            }
-            ready.await();
-            go.countDown();
-            List<String> ids = new ArrayList<>();
-            for (var r : results) {
-                ids.add(r.get().id());
-            }
-            assertThat(ids).containsOnly(ids.getFirst());
+        List<Callable<Event>> tasks = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            tasks.add(() -> store.create(same));
         }
+        var results = together(tasks);
+        assertThat(results).containsOnly(results.getFirst());
         assertThat(rowsFor(requestId)).isEqualTo(1);
     }
 
@@ -156,6 +153,10 @@ class EventApiTests {
                 Map.entry("title", "あ".repeat(101)),
                 Map.entry("place", ""),
                 Map.entry("place", "あ".repeat(101)),
+                Map.entry("title", "𠮷".repeat(101)),
+                Map.entry("place", "𠮷".repeat(101)),
+                Map.entry("title", "題\0"),
+                Map.entry("place", "場\0所"),
                 Map.entry("capacity", 0),
                 Map.entry("capacity", 1000),
                 Map.entry("startsAt", "土曜の14時"))) {

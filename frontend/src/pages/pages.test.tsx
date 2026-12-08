@@ -101,6 +101,25 @@ describe("募集を作る", () => {
     expect(body["requestId"]).toMatch(/^[0-9a-f-]{36}$/);
   });
 
+  it("題と場所は前後の空白を除いて100文字までを送り、補助平面の文字も1文字に数える", async () => {
+    serve({ "POST /api/events": () => Response.json(EVENT, { status: 201 }), ...eventPage() });
+    open("/");
+    fill();
+    const limit = "𠮷".repeat(100);
+    for (const label of ["題", "場所"]) {
+      const input = screen.getByLabelText<HTMLInputElement>(label);
+      for (const value of [limit + "あ", "　 ", "あ\u0000い"]) {
+        fireEvent.change(input, { target: { value } });
+        expect(input.checkValidity()).toBe(false);
+      }
+      fireEvent.change(input, { target: { value: "　" + limit + " " } });
+      expect(input.checkValidity()).toBe(true);
+    }
+    fireEvent.click(screen.getByRole("button", { name: "作る" }));
+    await screen.findByRole("heading", { level: 1, name: EVENT.title });
+    expect(await sent("POST", "/api/events")[0]?.json()).toMatchObject({ title: limit, place: limit });
+  });
+
   it("送っている間はボタンを押せない", async () => {
     let respond: (r: Response) => void = () => {};
     fetchMock.mockImplementation(() => new Promise((resolve) => (respond = resolve)));
@@ -225,6 +244,17 @@ describe("参加表", () => {
     expect(input.selectionEnd).toBe(input.value.length);
   });
 
+  it("同じ参加表を再取得して題が変わっても、表示名の入力を続けられる", async () => {
+    serve(eventPage());
+    const router = open(`/events/${EVENT.id}`);
+    const name = await screen.findByLabelText("表示名");
+    name.focus();
+    serve(eventPage(ROSTER, { ...EVENT, title: "夕方の練習" }));
+    await act(() => router.revalidate());
+    expect(document.title).toBe("夕方の練習の参加表 | teiin");
+    expect(document.activeElement).toBe(name);
+  });
+
   it("同名の別の募集へ移ると見出しに着く", async () => {
     const other = { ...EVENT, id: "other-event" };
     serve({ ...eventPage(), ...eventPage(ROSTER, other) });
@@ -271,6 +301,22 @@ describe("申し込む", () => {
     expect(mine.getAttribute("href")).toBe(`/entries/${ENTRY.token}`);
   });
 
+  it("表示名は前後の空白を除いて30文字までを送る", async () => {
+    serve(entered);
+    open(`/events/${EVENT.id}`);
+    const input = await screen.findByLabelText<HTMLInputElement>("表示名");
+    const limit = "𠮷".repeat(30);
+    for (const value of [limit + "あ", "　 ", "あ\u0000い"]) {
+      fireEvent.change(input, { target: { value } });
+      expect(input.checkValidity()).toBe(false);
+    }
+    fireEvent.change(input, { target: { value: " " + limit + "　" } });
+    expect(input.checkValidity()).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "申し込む" }));
+    await screen.findByRole("heading", { level: 1, name: "参加確定" });
+    expect(await sent("POST", entryPath)[0]?.json()).toMatchObject({ name: limit });
+  });
+
   it("送っている間はボタンを押せない", async () => {
     let respond: (r: Response) => void = () => {};
     serve(eventPage());
@@ -283,26 +329,34 @@ describe("申し込む", () => {
     await act(async () => respond(problem(500)));
   });
 
-  it("API に届かなければ入力を残したまま「つながりません」を出し、同じ送信の値で送り直す", async () => {
+  it("応答を失っても入力と名簿が残り、再送で同じ申込の本人用リンクを取得する", async () => {
     serve(eventPage());
-    open(`/events/${EVENT.id}`);
-    await screen.findByRole("button", { name: "申し込む" });
-    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
-    fireEvent.change(screen.getByLabelText("表示名"), { target: { value: "ちなつ" } });
-    fireEvent.click(screen.getByRole("button", { name: "申し込む" }));
+    const router = open(`/events/${EVENT.id}`);
+    const input = await screen.findByLabelText<HTMLInputElement>("表示名");
+    fireEvent.change(input, { target: { value: ENTRY.name } });
+    input.focus();
+    let saved: { requestId: string; name: string } | undefined;
+    fetchMock.mockImplementation(async (request) => {
+      if (request.method === "POST") saved = (await request.json()) as typeof saved;
+      throw new TypeError("Failed to fetch");
+    });
+    fireEvent.submit(input.form!);
 
     expect((await screen.findByRole("alert")).textContent).toBe("つながりません");
-    expect(screen.getByLabelText<HTMLInputElement>("表示名").value).toBe("ちなつ");
+    expect(screen.getByLabelText("表示名")).toBe(input);
+    expect(input.value).toBe(ENTRY.name);
+    expect(document.activeElement).toBe(input);
+    expect(screen.getByRole("meter").getAttribute("aria-valuenow")).toBe("2");
+    expect(sent("GET", entryPath)).toHaveLength(1);
 
+    expect(saved).toMatchObject({ name: ENTRY.name, requestId: expect.stringMatching(/^[0-9a-f-]{36}$/) });
     serve(entered);
     fireEvent.click(screen.getByRole("button", { name: "申し込む" }));
     await screen.findByRole("heading", { level: 1, name: "参加確定" });
-
-    const ids = await Promise.all(
-      sent("POST", entryPath).map(async (r) => ((await r.clone().json()) as { requestId: string }).requestId),
-    );
-    expect(ids).toHaveLength(2);
-    expect(ids[1]).toBe(ids[0]);
+    expect(router.state.location.pathname).toBe(`/entries/${ENTRY.token}`);
+    const posts = sent("POST", entryPath);
+    expect(posts).toHaveLength(2);
+    expect(await posts[1]?.json()).toEqual(saved);
   });
 });
 
@@ -382,14 +436,23 @@ describe("自分の申込", () => {
     expect(sent("PUT", withdrawalPath)).toHaveLength(0);
   });
 
-  it("辞退が届かなければ、その場に「つながりません」を出して送り直せる", async () => {
+  it("辞退の応答を失っても確認画面が残り、同じ辞退を再送すると最新の状態を表示する", async () => {
     serve(entryPage());
     open(`/entries/${ENTRY.token}`);
     fireEvent.click(await screen.findByRole("button", { name: "辞退する" }));
-    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
     fireEvent.click(screen.getByRole("button", { name: "辞退する" }));
+
     expect((await screen.findByRole("alert")).textContent).toBe("つながりません");
-    expect(screen.getByRole("button", { name: "辞退する" })).toBeDefined();
+    expect(screen.getByText("辞退しますか？")).toBeDefined();
+    expect(sent("GET", `/api/entries/${ENTRY.token}`)).toHaveLength(1);
+
+    const withdrawn = { ...ENTRY, status: "WITHDRAWN" };
+    serve({ ...entryPage(withdrawn), [`PUT ${withdrawalPath}`]: () => Response.json(withdrawn) });
+    fireEvent.click(screen.getByRole("button", { name: "辞退する" }));
+    await screen.findByRole("heading", { level: 1, name: "辞退しました" });
+    expect(sent("PUT", withdrawalPath)).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: "辞退する" })).toBeNull();
   });
 
   it("無い取り消しリンクは「見つかりません」", async () => {

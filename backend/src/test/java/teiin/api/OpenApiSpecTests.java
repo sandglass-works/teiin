@@ -19,7 +19,7 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * API の OpenAPI と、画面の型の元にしている {@code frontend/src/api/openapi.json} がずれていないこと。
  *
- * <p>ずれたら {@code pnpm api:types} で書き直す（このテストを {@code -PopenapiUpdate} で回して書き、そこから画面の型を作る）。
+ * <p>ずれたら {@code pnpm api:types} で書き直す（専用タスク {@code generateOpenApi} で書き、そこから画面の型を作る）。
  * 書き直した差分は PR に載るので、API の契約の変更がレビューで見える。
  */
 @Import(TestcontainersConfiguration.class)
@@ -27,10 +27,8 @@ import tools.jackson.databind.json.JsonMapper;
 @AutoConfigureMockMvc
 class OpenApiSpecTests {
 
-    /** 置き場と書き直すかどうかは build.gradle.kts が渡す。 */
+    /** 比較する契約。生成タスクでは別の出力先を渡す。 */
     static final Path SPEC = Path.of(System.getProperty("teiin.openapi.spec", "../frontend/src/api/openapi.json"));
-
-    static final boolean UPDATE = Boolean.getBoolean("teiin.openapi.update");
 
     static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -43,8 +41,11 @@ class OpenApiSpecTests {
         assertThat(body).hasStatusOk();
         JsonNode actual = JSON.readTree(body.getResponse().getContentAsString(StandardCharsets.UTF_8));
 
-        if (UPDATE) {
-            Files.writeString(SPEC, JSON.writerWithDefaultPrettyPrinter().writeValueAsString(actual) + "\n");
+        String output = System.getProperty("teiin.openapi.output");
+        if (output != null) {
+            Files.writeString(
+                    Path.of(output), JSON.writerWithDefaultPrettyPrinter().writeValueAsString(actual) + "\n");
+            return;
         }
 
         assertThat(Files.exists(SPEC)).as("%s が無い。`pnpm api:types` で書く", SPEC).isTrue();

@@ -1,6 +1,7 @@
 import { generatePath, redirect, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
-import { api, ApiError, call } from "./api/client.ts";
-import { classify, type Failure } from "./failure.ts";
+import { api, call } from "./api/client.ts";
+import { actionFailure } from "./failure.ts";
+import { stripText } from "./formText.ts";
 import { PATHS } from "./paths.ts";
 
 /**
@@ -27,16 +28,13 @@ function saveEntryToken(eventId: string, token: string | undefined): void {
 }
 
 /** 申し込む（参加表の送信）。受けられたら本人用のページへ移る。 */
-export async function createEntryAction({
-  params,
-  request,
-}: ActionFunctionArgs): Promise<Response | { failure: Failure }> {
+export async function createEntryAction({ params, request }: ActionFunctionArgs) {
   const form = await request.formData();
   try {
     const entry = await call(
       api.POST("/api/events/{eventId}/entries", {
         params: { path: { eventId: params["eventId"] ?? "" } },
-        body: { requestId: String(form.get("requestId") ?? ""), name: String(form.get("name") ?? "") },
+        body: { requestId: String(form.get("requestId") ?? ""), name: stripText(String(form.get("name") ?? "")) },
         signal: request.signal,
       }),
     );
@@ -44,8 +42,7 @@ export async function createEntryAction({
     return redirect(generatePath(PATHS.entry, { entryToken: entry.token }));
   } catch (error) {
     // 入力はフォームに残したまま、その場で失敗を見せる。同じ requestId で送り直せるので、押し直しても二重にならない。
-    if (error instanceof ApiError) return { failure: classify(error) };
-    throw error;
+    return actionFailure(error);
   }
 }
 
@@ -64,7 +61,7 @@ export async function entryLoader({ params, request }: LoaderFunctionArgs) {
 }
 
 /** 辞退する（本人用のページの送信）。済んだらページを読み直す（React Router が loader を呼び直す）。 */
-export async function withdrawAction({ params, request }: ActionFunctionArgs): Promise<{ failure: Failure } | null> {
+export async function withdrawAction({ params, request }: ActionFunctionArgs) {
   try {
     const entry = await call(
       api.PUT("/api/entries/{entryToken}/withdrawal", {
@@ -75,7 +72,6 @@ export async function withdrawAction({ params, request }: ActionFunctionArgs): P
     if (savedEntryToken(entry.eventId) === entry.token) saveEntryToken(entry.eventId, undefined);
     return null;
   } catch (error) {
-    if (error instanceof ApiError) return { failure: classify(error) };
-    throw error;
+    return actionFailure(error);
   }
 }

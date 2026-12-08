@@ -13,6 +13,7 @@ export default defineConfig(
     "backend/**",
     ".claude/worktrees/**",
     "scratch/**",
+    "personal-memos/**",
     "dist/**",
     "test-results/**",
     "playwright-report/**",

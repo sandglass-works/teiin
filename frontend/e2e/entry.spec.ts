@@ -83,23 +83,25 @@ test("無い取り消しリンクは「見つかりません」", async ({ page 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("見つかりません");
 });
 
-test("申込に失敗して参加表を再取得しても表示名を続けて入力できる", async ({ page }) => {
-  const link = await createEvent(page);
-  const eventApi = `**/api${new URL(link).pathname}`;
-  await page.route(eventApi, async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({ response, json: { ...(await response.json()), title: "夕方の練習" } });
+test("申込に失敗しても参加表に残り、表示名を続けて入力できる", async ({ page }) => {
+  await createEvent(page);
+  let reads = 0;
+  await page.route("**/api/**", (route) => {
+    if (route.request().method() === "POST") return route.fulfill({ status: 503 });
+    reads++;
+    return route.abort("internetdisconnected");
   });
-  await page.route(`${eventApi}/entries`, (route) =>
-    route.request().method() === "POST" ? route.fulfill({ status: 503 }) : route.continue(),
-  );
 
   const name = page.getByLabel("表示名");
+  const key = page.locator('input[name="requestId"]');
+  const initialKey = await key.inputValue();
   await name.fill("あおい");
   await name.press("Enter");
   await expect(page.getByRole("alert")).toBeVisible();
-  await expect(page).toHaveTitle("夕方の練習の参加表 | teiin");
+  await expect(page).toHaveTitle("フットサルの参加表 | teiin");
   await expect(name).toBeFocused();
   await page.keyboard.type("2");
   await expect(name).toHaveValue("あおい2");
+  await expect(key).toHaveValue(initialKey);
+  expect(reads).toBe(0);
 });

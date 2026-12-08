@@ -27,17 +27,21 @@ Claude Code と Codex のセッションを1台で並べると、ブランチ・
 | git のフック | husky が用意し、commit 前のフックがあることを確かめる                                                                           | 整形していないコミットを出さない                                                     |
 | `.env`       | 本体の `.env` を写し、`WEB_PORT`・`SERVER_PORT`・`SPRING_DATASOURCE_URL` だけを差し替える                                       | 本体の database とポートを掴まない。値は出力しない                                   |
 | ポート       | スロット n に画面 5200+n・API 8100+n を割り当てる。他の worktree の `.env` が持っている・いま listen されているスロットは飛ばす | 本体（5173・8080）とも他の worktree とも重ねない。埋まっていたら既定へ落とさず止まる |
-| database     | DB コンテナは全員で1つ（`teiin-db`）。database を `wt_<名前>` で分け、空で作る                                                  | 表は API の起動時に Flyway が作る                                                    |
+| database     | DB コンテナは全員で1つ（`teiin-db`）。新規 database は名前と Git の登録場所から決め、空で作る                                   | 表は API の起動時に Flyway が作る                                                    |
+
+同時にセットアップしても、Perl の `flock` で Git 共通ディレクトリのファイルをロックしてからポートを選び、設定を確定する。ロックはプロセス終了時に OS が解放する。
+新しい database 名には Git の登録場所のハッシュを含める。作成したときに worktree の登録と PostgreSQL の database コメントに同じ所有情報を記録する。
+旧形式の database は既存の設定から引き続き使える。所有情報を記録する前からあった database は片づけの対象から外す。
 
 ## 消すとき
 
 `pnpm wt:rm` は本体のクローンから流す。次の順で、1つでも引っかかれば何も消さずに理由を出す。
 
 0. 手で worktree の中から流したら断る（呼んだシェル自身が中にいるため）。`WorktreeRemove` のフックは本体へ移ってから進む
-1. その worktree の dev サーバーを止める（`.env` のポートで listen していて、cwd がその worktree の中のものだけ）
-2. まだ中で動いているプロセスがあれば、PID を出して止まる
+1. 個人メモがあればファイル名を出さずに残す。メモが無ければその worktree の dev サーバーを止める（`.env` のポートで listen していて、cwd がその worktree の中のものだけ）
+2. まだ中で動いているプロセスがあれば、PID を出して止まる。利用状況を調べられないときも残す
 3. `git worktree remove`（`--force` なし。未コミットの変更か追跡外のファイルがあれば git が断る）
-4. その worktree の database を名前で1つだけ消す。ブランチは消さない
+4. 所有情報を照合できた database を1つだけ消す。ブランチは消さない
 
 ## 自動の片づけ
 

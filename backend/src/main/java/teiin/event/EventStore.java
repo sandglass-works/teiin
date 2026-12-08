@@ -42,9 +42,9 @@ class EventStore {
                         """)
                 .param("id", newId())
                 .param("requestId", draft.requestId())
-                .param("title", draft.title().strip())
+                .param("title", draft.title())
                 .param("startsAt", OffsetDateTime.ofInstant(draft.startsAt(), ZoneOffset.UTC))
-                .param("place", draft.place().strip())
+                .param("place", draft.place())
                 .param("capacity", draft.capacity())
                 .query(EventStore::toEvent)
                 .single();

@@ -32,7 +32,7 @@ class EntryStore {
     }
 
     /**
-     * 申し込む。募集が無ければ空を返す。同じ {@code requestId} の申込が既にあれば、作らずにそれを返す。
+     * 申し込む。募集が無ければ空を返す。同じ募集に同じ入力が再送されたときは元の申込を返す。
      *
      * <p>申込順は、募集の行の {@code entry_count} を進めて取る。この更新が行のロックを確定まで持つので、同じ募集への
      * 申込は1つずつ通り、番号の順と確定の順がそろう（一度見えた申込の前に、後から別の申込が入らない）。
@@ -43,17 +43,25 @@ class EntryStore {
                         WITH slot AS (
                             UPDATE event SET entry_count = entry_count + 1 WHERE id = :eventId
                             RETURNING entry_count
+                        ), accepted AS (
+                            INSERT INTO entry (token, event_id, seq, request_id, name)
+                            SELECT :token, :eventId, entry_count, :requestId, :name FROM slot
+                            ON CONFLICT (event_id, request_id) DO SELECT WHERE entry.name = EXCLUDED.name
+                            RETURNING token
                         )
-                        INSERT INTO entry (token, event_id, seq, request_id, name)
-                        SELECT :token, :eventId, entry_count, :requestId, :name FROM slot
-                        ON CONFLICT (request_id) DO UPDATE SET request_id = EXCLUDED.request_id
-                        RETURNING token
+                        SELECT (SELECT token FROM accepted) AS token FROM slot
                         """)
                 .param("token", newToken())
                 .param("eventId", eventId)
                 .param("requestId", draft.requestId())
-                .param("name", draft.name().strip())
-                .query(String.class)
+                .param("name", draft.name())
+                .query((rs, rowNum) -> {
+                    String token = rs.getString("token");
+                    if (token == null) {
+                        throw new EntryRequestConflict();
+                    }
+                    return token;
+                })
                 .optional()
                 .flatMap(this::find);
     }

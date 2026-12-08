@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -55,6 +56,12 @@ class EntryController {
                     @Content(
                             mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
                             schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(
+            responseCode = "409",
+            content =
+                    @Content(
+                            mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                            schema = @Schema(implementation = ProblemDetail.class)))
     ResponseEntity<Entry> createEntry(@PathVariable String eventId, @Valid @RequestBody NewEntry draft) {
         Entry entry = store.create(eventId, draft).orElseThrow(EntryController::notFound);
         return ResponseEntity.created(URI.create("/api/entries/" + entry.token()))
@@ -84,6 +91,11 @@ class EntryController {
                             schema = @Schema(implementation = ProblemDetail.class)))
     Entry withdraw(@PathVariable String entryToken) {
         return store.withdraw(entryToken).orElseThrow(EntryController::notFound);
+    }
+
+    @ExceptionHandler(EntryRequestConflict.class)
+    ProblemDetail conflictingRequest() {
+        return ProblemDetail.forStatus(HttpStatus.CONFLICT);
     }
 
     private static ResponseStatusException notFound() {

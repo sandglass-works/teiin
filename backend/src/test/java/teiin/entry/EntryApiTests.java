@@ -1,14 +1,18 @@
 package teiin.entry;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+import static teiin.ConcurrentCalls.stop;
+import static teiin.ConcurrentCalls.together;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
-import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -109,29 +113,6 @@ class EntryApiTests {
                 .param("e", eventId)
                 .query(Integer.class)
                 .single();
-    }
-
-    /** 同じ合図で一斉に走らせ、結果を投げた順に返す。 */
-    static <T> List<T> together(List<Callable<T>> tasks) throws Exception {
-        var ready = new CountDownLatch(tasks.size());
-        var go = new CountDownLatch(1);
-        List<Future<T>> futures = new ArrayList<>();
-        try (var pool = Executors.newFixedThreadPool(tasks.size())) {
-            for (var task : tasks) {
-                futures.add(pool.submit(() -> {
-                    ready.countDown();
-                    go.await();
-                    return task.call();
-                }));
-            }
-            ready.await();
-            go.countDown();
-            List<T> results = new ArrayList<>();
-            for (var f : futures) {
-                results.add(f.get(30, TimeUnit.SECONDS));
-            }
-            return results;
-        }
     }
 
     @Test
@@ -258,10 +239,42 @@ class EntryApiTests {
         String eventId = event(8);
         var body = Map.of("requestId", UUID.randomUUID(), "name", "あおい");
         JsonNode first = json(post(eventId, body));
-        var second = post(eventId, body);
+        var second = post(eventId, Map.of("requestId", body.get("requestId"), "name", "　あおい "));
         assertThat(second).hasStatus(HttpStatus.CREATED);
         assertThat(json(second)).isEqualTo(first);
         assertThat(rows(eventId)).isEqualTo(1);
+    }
+
+    @Test
+    void 同じ送信キーでも別の募集には別の申込が作られる() {
+        String first = event(1);
+        String second = event(1);
+        var body = Map.of("requestId", UUID.randomUUID(), "name", "あおい");
+        var firstResult = post(first, body);
+        var secondResult = post(second, body);
+
+        assertThat(firstResult).hasStatus(HttpStatus.CREATED);
+        assertThat(secondResult).hasStatus(HttpStatus.CREATED);
+        assertThat(json(secondResult).get("eventId").asString()).isEqualTo(second);
+        String token = json(secondResult).get("token").asString();
+        assertThat(token).isNotEqualTo(json(firstResult).get("token").asString());
+        assertThat(secondResult.getResponse().getHeader("Location")).isEqualTo("/api/entries/" + token);
+        assertThat(rows(first)).isOne();
+        assertThat(rows(second)).isOne();
+    }
+
+    @Test
+    void 同じ募集で送信キーの表示名が違うと本人用リンクを返さず409になる() {
+        String eventId = event(1);
+        UUID key = UUID.randomUUID();
+        var created = post(eventId, Map.of("requestId", key, "name", "あおい"));
+        String token = json(created).get("token").asString();
+        var conflict = post(eventId, Map.of("requestId", key, "name", "ぶんた"));
+
+        assertThat(conflict).hasStatus(HttpStatus.CONFLICT).hasContentType(MediaType.APPLICATION_PROBLEM_JSON);
+        assertThat(conflict.getResponse().getHeader("Location")).isNull();
+        assertThat(json(conflict).toString()).doesNotContain(token);
+        assertThat(roster(eventId).confirmed()).containsExactly("あおい");
     }
 
     @Test
@@ -308,32 +321,39 @@ class EntryApiTests {
     @Test
     void まだ確定していない申込があるあいだ_同じ募集への次の申込は待ち_その後ろに並ぶ() throws Exception {
         String eventId = event(1);
-        var inserted = new CountDownLatch(1);
-        var release = new CountDownLatch(1);
-        try (var pool = Executors.newFixedThreadPool(2)) {
-            Future<?> first = pool.submit(() -> tx.executeWithoutResult(status -> {
-                store.create(eventId, new NewEntry(UUID.randomUUID(), "あおい"));
-                inserted.countDown();
-                try {
-                    release.await();
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
-            }));
-            inserted.await();
-            Future<Entry> second = pool.submit(() -> store.create(eventId, new NewEntry(UUID.randomUUID(), "ぶんた"))
-                    .orElseThrow());
-
-            // 先の申込が確定するまで、後の申込は通らない（先に見えてしまうと、後から押し出されることになる）。
-            Thread.sleep(500);
-            assertThat(second.isDone()).isFalse();
-            assertThat(roster(eventId).confirmed()).isEmpty();
-
-            release.countDown();
-            first.get(30, TimeUnit.SECONDS);
-            assertThat(second.get(30, TimeUnit.SECONDS).status()).isEqualTo(EntryStatus.WAITLISTED);
+        var pool = Executors.newVirtualThreadPerTaskExecutor();
+        try {
+            // 先行トランザクションはこのスレッドで所有し、検査中に例外が出てもロールバックで解放する。
+            Future<Entry> second = tx.execute(status -> {
+                assertThat(store.create(eventId, new NewEntry(UUID.randomUUID(), "あおい")))
+                        .isPresent();
+                int blocker = connectionPid();
+                var secondPid = new CompletableFuture<Integer>();
+                var pending = pool.submit(() -> tx.execute(secondStatus -> {
+                    secondPid.complete(connectionPid());
+                    jdbc.sql("SET LOCAL lock_timeout = '15s'").update();
+                    assertThat(roster(eventId).confirmed()).isEmpty();
+                    return store.create(eventId, new NewEntry(UUID.randomUUID(), "ぶんた"))
+                            .orElseThrow();
+                }));
+                int waiter = secondPid.orTimeout(10, TimeUnit.SECONDS).join();
+                await().atMost(Duration.ofSeconds(10))
+                        .until(() -> jdbc.sql("SELECT :blocker = ANY(pg_blocking_pids(:waiter))")
+                                .param("blocker", blocker)
+                                .param("waiter", waiter)
+                                .query(Boolean.class)
+                                .single());
+                return pending;
+            });
+            assertThat(second.get(10, TimeUnit.SECONDS).status()).isEqualTo(EntryStatus.WAITLISTED);
+        } finally {
+            stop(pool);
         }
         assertThat(roster(eventId)).isEqualTo(new Roster(List.of("あおい"), List.of("ぶんた")));
+    }
+
+    int connectionPid() {
+        return jdbc.sql("SELECT pg_backend_pid()").query(Integer.class).single();
     }
 
     @Test
@@ -398,7 +418,7 @@ class EntryApiTests {
 
     static List<Map<String, Object>> badDrafts() {
         var bad = new ArrayList<Map<String, Object>>();
-        for (String name : List.of("", " 　", "あ".repeat(31))) {
+        for (String name : List.of("", " 　", "あ".repeat(31), "𠮷".repeat(31), "あ\0お")) {
             bad.add(Map.of("requestId", UUID.randomUUID(), "name", name));
         }
         bad.add(Map.of("requestId", "uuid ではない", "name", "あおい"));
@@ -424,6 +444,8 @@ class EntryApiTests {
     void 表示名は30文字まで受ける() {
         String eventId = event(8);
         assertThat(enter(eventId, "あ".repeat(30)).get("name").asString()).hasSize(30);
+        String limit = "𠮷".repeat(30);
+        assertThat(enter(eventId, "　" + limit + " ").get("name").asString()).isEqualTo(limit);
     }
 
     @Test
