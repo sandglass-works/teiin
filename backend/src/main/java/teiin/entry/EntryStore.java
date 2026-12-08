@@ -1,13 +1,12 @@
 package teiin.entry;
 
-import java.security.SecureRandom;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import teiin.RandomLinkValue;
 
 /**
  * 申込の読み書き（表 {@code entry}）。
@@ -17,13 +16,6 @@ import org.springframework.stereotype.Repository;
  */
 @Repository
 class EntryStore {
-
-    /** 取り消しリンクの値の長さ（バイト）。128 ビットあれば当てずっぽうでは引けない。 */
-    private static final int TOKEN_BYTES = 16;
-
-    private static final SecureRandom RANDOM = new SecureRandom();
-
-    private static final Base64.Encoder TOKEN_ENCODER = Base64.getUrlEncoder().withoutPadding();
 
     private final JdbcClient jdbc;
 
@@ -51,7 +43,7 @@ class EntryStore {
                         )
                         SELECT (SELECT token FROM accepted) AS token FROM slot
                         """)
-                .param("token", newToken())
+                .param("token", RandomLinkValue.generate())
                 .param("eventId", eventId)
                 .param("requestId", draft.requestId())
                 .param("name", draft.name())
@@ -120,11 +112,5 @@ class EntryStore {
         }
         int waitingNumber = status == EntryStatus.WAITLISTED ? rank - capacity : 0;
         return new Entry(rs.getString("token"), rs.getString("event_id"), rs.getString("name"), status, waitingNumber);
-    }
-
-    private static String newToken() {
-        byte[] bytes = new byte[TOKEN_BYTES];
-        RANDOM.nextBytes(bytes);
-        return TOKEN_ENCODER.encodeToString(bytes);
     }
 }
