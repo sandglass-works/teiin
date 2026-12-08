@@ -67,14 +67,19 @@ export async function createEventAction({ request }: ActionFunctionArgs) {
 
 /** 参加表（`/events/:eventId`）の読み込み。募集と、申込の並び。 */
 export async function eventLoader({ params, request }: LoaderFunctionArgs) {
-  return readEvent(params["eventId"] ?? "", request.signal);
+  return readEvent(params["eventId"] ?? "", request.signal, []);
 }
 
-export async function readEvent(eventId: string, signal: AbortSignal) {
+export async function readEvent(eventId: string, signal: AbortSignal, cursors: number[]) {
   const options = { params: { path: { eventId } }, signal };
   const [event, roster] = await Promise.all([
     call(api.GET("/api/events/{eventId}", options)),
-    call(api.GET("/api/events/{eventId}/entries", options)),
+    call(
+      api.GET("/api/events/{eventId}/roster", {
+        params: { path: { eventId }, query: { after: cursors.at(-1) } },
+        signal,
+      }),
+    ),
   ]);
-  return { event, roster };
+  return { event, roster, cursors };
 }

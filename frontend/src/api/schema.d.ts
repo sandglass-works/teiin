@@ -91,9 +91,30 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * @deprecated
+         * @description 全件取得。参加表には /api/events/{eventId}/roster を使う。
+         */
         get: operations["getRoster"];
         put?: never;
         post: operations["createEntry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/events/{eventId}/roster": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 募集全体の人数と申込順の最大20件を返す。続きは末尾の seq を after に渡す。rank は辞退を除いた全体の順位（1始まり）。 */
+        get: operations["getRosterPage"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -159,6 +180,21 @@ export interface components {
         Roster: {
             confirmed: string[];
             waitlisted: string[];
+        };
+        RosterPage: {
+            /** Format: int32 */
+            confirmedCount: number;
+            entries: components["schemas"]["RosterRow"][];
+            hasNext: boolean;
+            /** Format: int32 */
+            waitlistedCount: number;
+        };
+        RosterRow: {
+            name: string;
+            /** Format: int32 */
+            rank: number;
+            /** Format: int32 */
+            seq: number;
         };
     };
     responses: never;
@@ -455,6 +491,57 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    getRosterPage: {
+        parameters: {
+            query?: {
+                after?: number;
+            };
+            header?: never;
+            path: {
+                eventId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RosterPage"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

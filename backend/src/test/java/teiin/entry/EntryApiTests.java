@@ -152,16 +152,78 @@ class EntryApiTests {
         assertThat(enter(eventId, "あおい").get("token").asString()).isNotEqualTo(token);
     }
 
+    RosterPage page(String id, int after) {
+        var result = mvc.get()
+                .uri("/api/events/{id}/roster?after={after}", id, after)
+                .exchange();
+        assertThat(result).hasStatusOk();
+        return JSON.readValue(result.getResponse().getContentAsByteArray(), RosterPage.class);
+    }
+
+    @Test
+    void 名簿は空でも定員ちょうどでも待ちが多くても全体の人数と最大20件を返す() {
+        String id = event(20);
+        assertThat(page(id, 0)).isEqualTo(new RosterPage(0, 0, List.of(), false));
+
+        String boundaryToken = "";
+        for (int i = 1; i <= 20; i++) {
+            boundaryToken = enter(id, "同名").get("token").asString();
+        }
+        var full = page(id, 0);
+        assertThat(full.confirmedCount()).isEqualTo(20);
+        assertThat(full.waitlistedCount()).isZero();
+        assertThat(full.entries()).hasSize(20);
+        assertThat(full.hasNext()).isFalse();
+        for (int i = 21; i <= 65; i++) {
+            enter(id, "同名");
+        }
+        var first = page(id, 0);
+        assertThat(first.entries()).isEqualTo(full.entries());
+        assertThat(first.entries()).extracting(RosterPage.Row::seq).doesNotHaveDuplicates();
+        assertThat(first.waitlistedCount()).isEqualTo(45);
+        assertThat(first.hasNext()).isTrue();
+
+        int cursor = first.entries().getLast().seq();
+        withdraw(boundaryToken);
+        var second = page(id, cursor);
+        assertThat(second.confirmedCount()).isEqualTo(20);
+        assertThat(second.waitlistedCount()).isEqualTo(44);
+        assertThat(second.entries()).hasSize(20);
+        assertThat(second.entries().getFirst()).isEqualTo(new RosterPage.Row(21, "同名", 20));
+        assertThat(second.entries().get(1)).isEqualTo(new RosterPage.Row(22, "同名", 21));
+        assertThat(page(id, 0).entries().getLast()).isEqualTo(second.entries().getFirst());
+        var third = page(id, second.entries().getLast().seq());
+        var last = page(id, third.entries().getLast().seq());
+        assertThat(last.entries()).hasSize(5);
+        assertThat(last.entries().getLast()).isEqualTo(new RosterPage.Row(65, "同名", 64));
+        assertThat(last.hasNext()).isFalse();
+        assertThat(page(id, 65)).isEqualTo(new RosterPage(20, 44, List.of(), false));
+    }
+
+    @Test
+    void 新しい名簿は存在しない募集を404にし不正なカーソルを400にする() {
+        assertThat(mvc.get().uri("/api/events/absent/roster")).hasStatus(HttpStatus.NOT_FOUND);
+        String id = event(1);
+        for (String after : List.of("-1", "invalid", "2147483648")) {
+            assertThat(mvc.get().uri("/api/events/{id}/roster?after={after}", id, after))
+                    .hasStatus(HttpStatus.BAD_REQUEST)
+                    .hasContentType(MediaType.APPLICATION_PROBLEM_JSON);
+        }
+    }
+
     @Test
     void 参加表の並びには取り消しリンクの値が出ない() {
         String eventId = event(1);
         String a = enter(eventId, "あおい").get("token").asString();
         String b = enter(eventId, "ぶんた").get("token").asString();
-        var result = mvc.get().uri("/api/events/{id}/entries", eventId).exchange();
-        assertThat(result).hasStatusOk();
-        assertThat(new String(result.getResponse().getContentAsByteArray(), java.nio.charset.StandardCharsets.UTF_8))
-                .doesNotContain(a)
-                .doesNotContain(b);
+        for (String path : List.of("entries", "roster")) {
+            var result = mvc.get().uri("/api/events/{id}/{path}", eventId, path).exchange();
+            assertThat(result).hasStatusOk();
+            assertThat(new String(
+                            result.getResponse().getContentAsByteArray(), java.nio.charset.StandardCharsets.UTF_8))
+                    .doesNotContain(a)
+                    .doesNotContain(b);
+        }
     }
 
     @Test

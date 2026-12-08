@@ -242,6 +242,8 @@
     },
     "/api/events/{eventId}/entries" : {
       "get" : {
+        "deprecated" : true,
+        "description" : "全件取得。参加表には /api/events/{eventId}/roster を使う。",
         "operationId" : "getRoster",
         "parameters" : [ {
           "in" : "path",
@@ -345,6 +347,73 @@
               }
             },
             "description" : "Conflict"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "Internal Server Error"
+          }
+        },
+        "tags" : [ "entry-controller" ]
+      }
+    },
+    "/api/events/{eventId}/roster" : {
+      "get" : {
+        "description" : "募集全体の人数と申込順の最大20件を返す。続きは末尾の seq を after に渡す。rank は辞退を除いた全体の順位（1始まり）。",
+        "operationId" : "getRosterPage",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "eventId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "after",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 0,
+            "minimum" : 0
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RosterPage"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "Bad Request"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "Not Found"
           },
           "500" : {
             "content" : {
@@ -513,6 +582,46 @@
           }
         },
         "required" : [ "confirmed", "waitlisted" ]
+      },
+      "RosterPage" : {
+        "type" : "object",
+        "properties" : {
+          "confirmedCount" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "entries" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RosterRow"
+            }
+          },
+          "hasNext" : {
+            "type" : "boolean"
+          },
+          "waitlistedCount" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        },
+        "required" : [ "confirmedCount", "entries", "hasNext", "waitlistedCount" ]
+      },
+      "RosterRow" : {
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "rank" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "seq" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        },
+        "required" : [ "name", "rank", "seq" ]
       }
     }
   }

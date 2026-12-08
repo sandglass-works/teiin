@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Form, generatePath, Link, useActionData, useLoaderData, useNavigation } from "react-router";
+import type { components } from "../api/schema";
 import type { createEntryAction } from "../entries.ts";
 import { savedEntries } from "../savedEntries.ts";
 import { useRefreshEntries } from "../useRefreshEntries.ts";
@@ -23,12 +24,31 @@ import {
   Spinner,
 } from "../ui.tsx";
 
+type EventView = Awaited<ReturnType<typeof eventLoader>>;
+
+const refreshPage = (id: string, signal: AbortSignal, current: EventView) => readEvent(id, signal, current.cursors);
+
 /** 参加表（`/events/:eventId`。募集リンク）。 */
 export default function EventPage() {
   const initial = useLoaderData<typeof eventLoader>();
-  const update = useRefreshEntries(initial, initial.event.id, readEvent);
-  const { event, roster } = update.value;
-  const confirmed = roster.confirmed.length;
+  const update = useRefreshEntries(initial, initial.event.id, refreshPage);
+  const { event, roster, cursors } = update.value;
+  const confirmed = roster.confirmedCount;
+  const confirmedRows = roster.entries.filter((row) => row.rank <= confirmed);
+  const waitingRows = roster.entries.filter((row) => row.rank > confirmed);
+  const last = roster.entries.at(-1);
+  const rosterRegion = useRef<HTMLElement>(null);
+  const requestedPage = useRef<number[] | null>(null);
+  const showPage = (next: number[]) => {
+    requestedPage.current = next;
+    void update.refresh((id, signal) => readEvent(id, signal, next));
+  };
+  useEffect(() => {
+    if (cursors === requestedPage.current) {
+      rosterRegion.current?.focus();
+      requestedPage.current = null;
+    }
+  }, [cursors]);
   const full = confirmed >= event.capacity;
   const link = new URL(generatePath(PATHS.event, { eventId: event.id }), window.location.origin).href;
 
@@ -83,23 +103,47 @@ export default function EventPage() {
         <RefreshEntries {...update} />
       </section>
 
-      {confirmed > 0 && (
-        <section aria-label="参加確定" className="flex flex-col gap-2">
-          <h2 className="flex items-center gap-2 font-bold text-confirmed">
-            <CheckIcon className="size-5" />
-            参加確定
-          </h2>
-          <Names label="参加確定" names={roster.confirmed} badge="bg-confirmed-surface text-confirmed" />
-        </section>
-      )}
-      {roster.waitlisted.length > 0 && (
-        <section aria-label="キャンセル待ち" className="flex flex-col gap-2">
-          <h2 className="flex items-center gap-2 font-bold text-wait">
-            <HourglassIcon className="size-5" />
-            キャンセル待ち
-            <span className="ml-auto text-sm tabular-nums">{roster.waitlisted.length} 人</span>
-          </h2>
-          <Names label="キャンセル待ち" names={roster.waitlisted} badge="bg-wait-surface text-wait" />
+      {(roster.entries.length > 0 || cursors.length > 0) && (
+        <section ref={rosterRegion} tabIndex={-1} aria-label="名簿" className="flex flex-col gap-6">
+          {confirmedRows.length > 0 && (
+            <section aria-label="参加確定" className="flex flex-col gap-2">
+              <h2 className="flex items-center gap-2 font-bold text-confirmed">
+                <CheckIcon className="size-5" />
+                参加確定
+              </h2>
+              <Names label="参加確定" rows={confirmedRows} offset={0} badge="bg-confirmed-surface text-confirmed" />
+            </section>
+          )}
+          {roster.waitlistedCount > 0 && (
+            <section aria-label="キャンセル待ち" className="flex flex-col gap-2">
+              <h2 className="flex items-center gap-2 font-bold text-wait">
+                <HourglassIcon className="size-5" />
+                キャンセル待ち
+                <span className="ml-auto text-sm tabular-nums">{roster.waitlistedCount} 人</span>
+              </h2>
+              {waitingRows.length > 0 && (
+                <Names label="キャンセル待ち" rows={waitingRows} offset={confirmed} badge="bg-wait-surface text-wait" />
+              )}
+            </section>
+          )}
+          {(cursors.length > 0 || roster.hasNext) && (
+            <nav aria-label="名簿のページ" className="flex justify-between gap-3">
+              <Button
+                tone="secondary"
+                disabled={update.disabled || cursors.length === 0}
+                onClick={() => showPage(cursors.slice(0, -1))}
+              >
+                前へ
+              </Button>
+              <Button
+                tone="secondary"
+                disabled={update.disabled || !roster.hasNext || !last}
+                onClick={() => last && showPage([...cursors, last.seq])}
+              >
+                次へ
+              </Button>
+            </nav>
+          )}
         </section>
       )}
     </main>
@@ -107,16 +151,25 @@ export default function EventPage() {
 }
 
 /** 申込順の並び。番号は並びの中の順番（キャンセル待ちでは待ちの番号）。 */
-function Names({ label, names, badge }: { label: string; names: string[]; badge: string }) {
+function Names({
+  label,
+  rows,
+  offset,
+  badge,
+}: {
+  label: string;
+  rows: components["schemas"]["RosterPage"]["entries"];
+  offset: number;
+  badge: string;
+}) {
   return (
-    <ol aria-label={label} className="flex flex-col">
-      {names.map((name, i) => (
-        // 同じ表示名の申込もあるので、並びの位置を鍵にする（並びは読み込みのたびに作り直す）。
-        <li key={i} className="flex items-center gap-3 border-b border-slate-100 py-2">
+    <ol start={(rows[0]?.rank ?? 1) - offset} aria-label={label} className="flex flex-col">
+      {rows.map(({ name, seq, rank }) => (
+        <li key={seq} className="flex items-center gap-3 border-b border-slate-100 py-2">
           <span
-            className={`grid size-7 shrink-0 place-items-center rounded-full text-sm font-bold tabular-nums ${badge}`}
+            className={`grid min-h-7 min-w-7 shrink-0 place-items-center rounded-full px-1 text-sm font-bold tabular-nums ${badge}`}
           >
-            {i + 1}
+            {rank - offset}
           </span>
           <span className="min-w-0 break-words">{name}</span>
         </li>

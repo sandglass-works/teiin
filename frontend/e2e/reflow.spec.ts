@@ -17,8 +17,15 @@ for (const width of [320, 390, 1280]) {
       const name = letter.repeat(30);
       const entry = { eventId: event.id, token: "sample", name, status: "WAITLISTED", waitingNumber: 1 };
       await page.route("**/api/events/sample", (route) => route.fulfill({ json: event }));
-      await page.route("**/api/events/sample/entries", (route) =>
-        route.fulfill({ json: { confirmed: full ? [name] : [], waitlisted: [] } }),
+      await page.route("**/api/events/sample/roster", (route) =>
+        route.fulfill({
+          json: {
+            confirmedCount: full ? 1 : 0,
+            waitlistedCount: 0,
+            entries: full ? [{ seq: 1, rank: 1, name }] : [],
+            hasNext: false,
+          },
+        }),
       );
       await page.route("**/api/entries/sample/view", (route) => route.fulfill({ json: { entry, event } }));
       for (const path of ["/events/sample", "/entries/sample"]) {
