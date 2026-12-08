@@ -6,7 +6,7 @@
 #
 #   A 画面（frontend/）: web:typecheck → web:lint → web:test → web:build
 #   B API（backend/）  : api:check（Gradle の check。整形の検査・Error Prone と NullAway つきのコンパイル・
-#                        Testcontainers の PostgreSQL でのテスト）。Docker が要る
+#                        Testcontainers の PostgreSQL でのテスト）。続いて専用 DB とブラウザで E2E。Docker が要る
 #   C 道具             : typecheck → lint → test → test:shell（フック・worktree・ゲートのスクリプトと走査テスト）
 #   D                  : lockfile → format:check（誰とも競合しない）
 #
@@ -84,6 +84,7 @@ lanes="$lanes $!"
   guard_lane
   rc=0
   step api:check bash scripts/gradle.sh check --console=plain || rc=1
+  step e2e env TEIIN_E2E_ISOLATED=1 pnpm run e2e || rc=1
   exit $rc
 ) </dev/null &
 lanes="$lanes $!"
