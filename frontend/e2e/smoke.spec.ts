@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 test("画面が開き、同じオリジンの /api に届く", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("teiin");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("募集を作る");
 
   // 画面のオリジンから呼ぶ（dev は Vite が、一式は nginx が API へ渡す）。
   const spec = await page.evaluate(async () => {
@@ -26,5 +26,12 @@ test("API のエラーは ProblemDetail で返る", async ({ page }) => {
 
 test("無いページは「見つかりません」", async ({ page }) => {
   await page.goto("/no-such-page");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("見つかりません");
+  await expect(page).toHaveTitle("見つかりません | teiin");
+  await expect(page.getByRole("heading", { level: 1, name: "見つかりません" })).toBeFocused();
+});
+
+test("幹事用リンクを開くと募集管理の見出しに着く", async ({ page }) => {
+  await page.goto("/manage/test-organizer-token");
+  await expect(page).toHaveTitle("幹事用の募集管理 | teiin");
+  await expect(page.getByRole("heading", { level: 1, name: "幹事用の募集管理" })).toBeFocused();
 });

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Form, generatePath, Link, useActionData, useLoaderData, useNavigation } from "react-router";
 import type { entryLoader, withdrawAction } from "../entries.ts";
 import { formatStartsAt } from "../events.ts";
+import PageHeading from "../PageHeading.tsx";
 import { PATHS } from "../paths.ts";
 import {
   CalendarIcon,
@@ -34,7 +35,7 @@ export default function EntryPage() {
         <div className={`grid size-20 place-items-center rounded-full ${look.tone}`}>
           <look.Mark className="size-10" />
         </div>
-        <h1 className="flex items-baseline gap-2 text-xl font-bold">
+        <PageHeading title="自分の申込" className="flex items-baseline gap-2 text-xl font-bold">
           {look.heading}
           {entry.status === "WAITLISTED" && (
             <span className="text-3xl text-amber-800 tabular-nums">
@@ -42,7 +43,7 @@ export default function EntryPage() {
               <span className="ml-0.5 text-base">番目</span>
             </span>
           )}
-        </h1>
+        </PageHeading>
         <p className="max-w-full break-words text-slate-700">{entry.name}</p>
       </section>
 

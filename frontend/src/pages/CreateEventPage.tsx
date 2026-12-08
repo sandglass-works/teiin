@@ -3,6 +3,7 @@ import { Form, useActionData, useNavigation } from "react-router";
 import type { createEventAction } from "../events.ts";
 import { newRequestId } from "../events.ts";
 import { FAILURE_LOOK } from "../failure.ts";
+import PageHeading from "../PageHeading.tsx";
 import { CalendarIcon, FailureIcon, PeopleIcon, PlaceIcon, Spinner } from "../ui.tsx";
 
 const FIELD =
@@ -18,7 +19,7 @@ export default function CreateEventPage() {
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-6 p-6">
-      <h1 className="text-sm font-bold tracking-tight text-slate-400">teiin</h1>
+      <PageHeading title="募集を作る" className="text-sm font-bold tracking-tight text-slate-400" />
       <Form method="post" className="flex flex-col gap-4">
         <input type="hidden" name="requestId" value={requestId} />
         <input
