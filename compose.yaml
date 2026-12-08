@@ -16,7 +16,7 @@ services:
     environment:
       POSTGRES_DB: teiin
       POSTGRES_USER: teiin
-      POSTGRES_PASSWORD: teiin
+      POSTGRES_PASSWORD: ${TEIIN_DB_PASSWORD:-teiin}
       TZ: UTC
     ports:
       - "127.0.0.1:${DB_PORT:-5432}:5432"
@@ -30,16 +30,49 @@ services:
       timeout: 3s
       retries: 30
 
+  db-prepare:
+    profiles: [app]
+    image: postgres:19-alpine
+    environment:
+      PGHOST: db
+      PGDATABASE: teiin
+      PGUSER: teiin
+      PGPASSWORD: ${TEIIN_DB_PASSWORD:-teiin}
+      TEIIN_APP_ROLE: teiin_app
+      TEIIN_APP_PASSWORD: ${TEIIN_APP_PASSWORD:-local-app}
+      TEIIN_MIGRATE_ROLE: teiin_migrate
+      TEIIN_MIGRATE_PASSWORD: ${TEIIN_MIGRATE_PASSWORD:-local-migrate}
+    volumes:
+      - ./scripts/db/prepare.sql:/prepare.sql:ro
+    entrypoint: ["psql", "-Xq", "-f", "/prepare.sql"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  migrate:
+    profiles: [app]
+    build: ./backend
+    environment:
+      SPRING_PROFILES_ACTIVE: migrate
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/teiin
+      SPRING_DATASOURCE_USERNAME: teiin_migrate
+      SPRING_DATASOURCE_PASSWORD: ${TEIIN_MIGRATE_PASSWORD:-local-migrate}
+      TEIIN_APP_ROLE: teiin_app
+    depends_on:
+      db-prepare:
+        condition: service_completed_successfully
+
   api:
     profiles: [app]
     build: ./backend
     environment:
+      SPRING_FLYWAY_ENABLED: "false"
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/teiin
-      SPRING_DATASOURCE_USERNAME: teiin
-      SPRING_DATASOURCE_PASSWORD: teiin
+      SPRING_DATASOURCE_USERNAME: teiin_app
+      SPRING_DATASOURCE_PASSWORD: ${TEIIN_APP_PASSWORD:-local-app}
     depends_on:
-      db:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
   web:
     profiles: [app]
@@ -60,8 +93,8 @@ services:
     environment:
       PGHOST: db
       PGDATABASE: teiin
-      PGUSER: teiin
-      PGPASSWORD: teiin
+      PGUSER: teiin_migrate
+      PGPASSWORD: ${TEIIN_MIGRATE_PASSWORD:-local-migrate}
       APP_PORT: ${APP_PORT:-3000}
     volumes:
       - ./scripts/seed:/seed:ro

@@ -11,7 +11,7 @@
 #   本体の .env を写し（無ければ .env.example）、画面と API の待受ポート（WEB_PORT・SERVER_PORT）は空いているもの、
 #   DB の接続先（SPRING_DATASOURCE_URL）はこの worktree 専用の database に差し替える。
 #   **本体の接続先の行は写さない**（写すと、ブランチで足したマイグレーションが本体の database に流れる）。
-#   DB のユーザーとパスワード・ホスト側のポート（DB_PORT）は、コンテナが1つなのでそのまま写す。
+#   本体の接続資格情報を除き、API と Flyway のパスワードを worktree ごとに生成する。
 #
 # 安全設計:
 #   1. 値を出力しない。出すのはキー名・ポート番号・database 名だけ
@@ -46,8 +46,8 @@ ROOT=$(pwd -P)
 . "$HERE/lib.sh"
 
 # 写さない行（この worktree の値に差し替える）。
-OWN_LINES='^[[:space:]]*(WEB_PORT|SERVER_PORT|SPRING_DATASOURCE_URL)='
-REQUIRED="WEB_PORT SERVER_PORT SPRING_DATASOURCE_URL"
+OWN_LINES='^[[:space:]]*(WEB_PORT|SERVER_PORT|SPRING_DATASOURCE_(URL|USERNAME|PASSWORD)|TEIIN_(APP|MIGRATE|DB)_PASSWORD|WT_(APP|MIGRATE)_PASSWORD)='
+REQUIRED="WEB_PORT SERVER_PORT SPRING_DATASOURCE_URL WT_APP_PASSWORD WT_MIGRATE_PASSWORD"
 
 wt_is_linked "$ROOT" || {
   echo "env:init: ${ROOT} は本体のクローン。本体の .env は README の手順（cp .env.example .env）で用意する。" >&2
@@ -141,6 +141,7 @@ value_of() {
     WEB_PORT) printf '%s' "$web" ;;
     SERVER_PORT) printf '%s' "$api" ;;
     SPRING_DATASOURCE_URL) printf '%s' "$url" ;;
+    WT_APP_PASSWORD|WT_MIGRATE_PASSWORD) node -p 'require("node:crypto").randomBytes(32).toString("hex")' ;;
   esac
 }
 
@@ -176,7 +177,10 @@ fi
 {
   echo ""
   echo "# env-init が書いた（この worktree の待受ポートと database）"
-  for key in $missing; do echo "${key}=$(value_of "$key")" || exit 1; done
+  for key in $missing; do
+    value=$(value_of "$key") && [ -n "$value" ] || exit 1
+    printf '%s=%s\n' "$key" "$value" || exit 1
+  done
 } >>"$tmp" || exit 1
 mv "$tmp" .env || exit 1
 echo "env:init: .env を用意した（${where}）。"

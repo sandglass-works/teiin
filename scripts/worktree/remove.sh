@@ -123,6 +123,9 @@ say "${path} を消した（ブランチは残してある）"
 
 # 4. 自分が作った database を1件だけ片づける。
 if [ -n "$db" ]; then
+  app_role=$(wt_db_role "$db" app) || exit 1
+  migrate_role=$(wt_db_role "$db" migrate) || exit 1
   wt_psql "DROP DATABASE IF EXISTS ${db} WITH (FORCE)" >&2 || exit 1
-  say "database ${db} を消した"
+  wt_psql "DROP ROLE IF EXISTS ${app_role}, ${migrate_role}" >&2 || exit 1
+  say "database ${db} と専用ロールを消した"
 fi

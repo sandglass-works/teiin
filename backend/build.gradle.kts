@@ -99,6 +99,7 @@ tasks.test {
     inputs.file(openApiSpec).withPathSensitivity(PathSensitivity.NONE)
     systemProperty("teiin.openapi.spec", openApiSpec)
     // 手元のサンプルの募集。いまの表に流せることを SampleDataTests が確かめる。
+    inputs.file("../scripts/db/prepare.sql").withPathSensitivity(PathSensitivity.NONE)
     inputs.file("../scripts/seed/sample.sql").withPathSensitivity(PathSensitivity.NONE)
     systemProperty("teiin.seed.sql", "../scripts/seed/sample.sql")
 }

@@ -143,6 +143,16 @@ wt_check_legacy_db() {
   done <<<"$paths"
 }
 
+# ロール名はクラスタ全体で共有する。旧形式の長い database 名でも63バイトに収める。
+wt_db_role() {
+  local db="$1" purpose="$2" suffix="" digest
+  if [ "$db" != teiin ]; then
+    digest=$(printf '%s' "$db" | git hash-object --stdin) || return 1
+    suffix="_${digest:0:40}"
+  fi
+  printf 'teiin_%s%s' "$purpose" "$suffix"
+}
+
 wt_slot_ports() {
   printf '%s %s' "$((WT_WEB_PORT_BASE + $1))" "$((WT_API_PORT_BASE + $1))"
 }
