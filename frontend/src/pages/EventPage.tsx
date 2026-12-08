@@ -4,6 +4,7 @@ import type { createEntryAction } from "../entries.ts";
 import { savedEntryToken } from "../entries.ts";
 import type { eventLoader } from "../events.ts";
 import { formatStartsAt, newRequestId } from "../events.ts";
+import PageHeading from "../PageHeading.tsx";
 import { PATHS } from "../paths.ts";
 import {
   CalendarIcon,
@@ -29,7 +30,9 @@ export default function EventPage() {
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-6 px-5 py-8 text-slate-900">
       <header className="flex flex-col gap-2">
-        <h1 className="mb-2 text-3xl leading-tight font-bold break-words">{event.title}</h1>
+        <PageHeading title={`${event.title}の参加表`} className="mb-2 text-3xl leading-tight font-bold break-words">
+          {event.title}
+        </PageHeading>
         <p className="flex items-center gap-2 text-slate-700">
           <CalendarIcon className="size-5 shrink-0 text-slate-400" />
           <time dateTime={event.startsAt}>{formatStartsAt(event.startsAt)}</time>

@@ -29,6 +29,8 @@ test("定員を超えた申込はキャンセル待ちになり、参加確定�
   await first.getByRole("button", { name: "申し込む" }).click();
   await expect(first).toHaveURL(/\/entries\/[A-Za-z0-9_-]{22}$/);
   await expect(first.getByRole("heading", { level: 1 })).toHaveText("参加確定");
+  await expect(first).toHaveTitle("自分の申込 | teiin");
+  await expect(first.getByRole("heading", { level: 1 })).toBeFocused();
   expect(await first.getByRole("textbox", { name: "本人用の取り消しリンク" }).inputValue()).toBe(first.url());
 
   // 2 人目が開くと満員で、押す前にキャンセル待ちだと分かる。申し込むと待ちの 1 番目。
@@ -44,8 +46,22 @@ test("定員を超えた申込はキャンセル待ちになり、参加確定�
   await expect(page.getByRole("list", { name: "キャンセル待ち" }).getByRole("listitem")).toHaveText(["1ぶんた"]);
 
   // 1 人目が参加表へ戻ると、自分の申込への入口がある。そこから辞退する（確かめてから送る）。
-  await first.goto(link);
-  await first.getByRole("link", { name: "自分の申込" }).click();
+  await first.keyboard.press("Tab");
+  await expect(first.getByRole("link", { name: "参加表: フットサル" })).toBeFocused();
+  await first.keyboard.press("Enter");
+  await expect(first.getByRole("heading", { name: "フットサル" })).toBeFocused();
+  for (const control of [
+    first.getByRole("textbox", { name: "募集リンク" }),
+    first.getByRole("button", { name: "募集リンクをコピー" }),
+    first.getByRole("textbox", { name: "表示名" }),
+    first.getByRole("button", { name: "キャンセル待ち" }),
+    first.getByRole("link", { name: "自分の申込" }),
+  ]) {
+    await first.keyboard.press("Tab");
+    await expect(control).toBeFocused();
+  }
+  await first.keyboard.press("Enter");
+  await expect(first.getByRole("heading", { name: "参加確定" })).toBeFocused();
   await first.getByRole("button", { name: "辞退する" }).click();
   await expect(first.getByText("辞退しますか？")).toBeVisible();
   await first.getByRole("button", { name: "辞退する" }).click();
@@ -65,4 +81,25 @@ test("定員を超えた申込はキャンセル待ちになり、参加確定�
 test("無い取り消しリンクは「見つかりません」", async ({ page }) => {
   await page.goto("/entries/no-such-entry");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("見つかりません");
+});
+
+test("申込に失敗して参加表を再取得しても表示名を続けて入力できる", async ({ page }) => {
+  const link = await createEvent(page);
+  const eventApi = `**/api${new URL(link).pathname}`;
+  await page.route(eventApi, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), title: "夕方の練習" } });
+  });
+  await page.route(`${eventApi}/entries`, (route) =>
+    route.request().method() === "POST" ? route.fulfill({ status: 503 }) : route.continue(),
+  );
+
+  const name = page.getByLabel("表示名");
+  await name.fill("あおい");
+  await name.press("Enter");
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page).toHaveTitle("夕方の練習の参加表 | teiin");
+  await expect(name).toBeFocused();
+  await page.keyboard.type("2");
+  await expect(name).toHaveValue("あおい2");
 });

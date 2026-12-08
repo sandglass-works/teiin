@@ -225,6 +225,17 @@ describe("参加表", () => {
     expect(input.selectionEnd).toBe(input.value.length);
   });
 
+  it("同名の別の募集へ移ると見出しに着く", async () => {
+    const other = { ...EVENT, id: "other-event" };
+    serve({ ...eventPage(), ...eventPage(ROSTER, other) });
+    const router = open(`/events/${EVENT.id}`);
+    const name = await screen.findByLabelText("表示名");
+    name.focus();
+
+    await act(() => router.navigate(`/events/${other.id}`));
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: EVENT.title }));
+  });
+
   it("無い募集は「見つかりません」", async () => {
     serve({});
     open("/events/no-such-event");
@@ -321,6 +332,18 @@ describe("自分の申込", () => {
     serve(entryPage({ ...ENTRY, status: "WAITLISTED", waitingNumber: 3 }));
     open(`/entries/${ENTRY.token}`);
     expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("キャンセル待ち3番目");
+  });
+
+  it("再取得で参加確定に繰り上がっても参加表のリンクにフォーカスが残る", async () => {
+    serve(entryPage({ ...ENTRY, status: "WAITLISTED", waitingNumber: 1 }));
+    const router = open(`/entries/${ENTRY.token}`);
+    const link = await screen.findByRole("link", { name: "参加表: フットサル" });
+    link.focus();
+
+    serve(entryPage(ENTRY));
+    await act(() => router.revalidate());
+    expect(screen.getByRole("heading", { name: "参加確定" })).toBeDefined();
+    expect(document.activeElement).toBe(link);
   });
 
   it("辞退は確かめてから送り、済んだら「辞退しました」になって入口と辞退のボタンが消える", async () => {

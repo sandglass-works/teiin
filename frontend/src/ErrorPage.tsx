@@ -1,5 +1,6 @@
 import { useRevalidator, useRouteError } from "react-router";
 import { classify, FAILURE_LOOK } from "./failure.ts";
+import PageHeading from "./PageHeading.tsx";
 import { FailureIcon, RetryIcon } from "./ui.tsx";
 
 /** ルートの読み込みで失敗したとき（パスが無い・API が失敗した・API に届かない）の画面。 */
@@ -14,7 +15,7 @@ export default function ErrorPage() {
       <div className={`grid size-20 place-items-center rounded-full ${look.tone}`}>
         <FailureIcon failure={failure} className="size-10" />
       </div>
-      <h1 className="text-xl font-bold">{look.heading}</h1>
+      <PageHeading title={look.heading} className="text-xl font-bold" />
       {failure !== "not-found" && (
         <button
           type="button"

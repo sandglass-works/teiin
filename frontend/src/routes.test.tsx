@@ -45,9 +45,9 @@ describe("URL の形", () => {
     expect(match?.params).toEqual(params);
   });
 
-  it("募集を作るページにサービス名を出す", () => {
+  it("募集を作るページに用途を示す見出しを出す", () => {
     open("/");
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("teiin");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("募集を作る");
   });
 });
 
