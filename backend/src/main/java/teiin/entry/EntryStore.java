@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 import teiin.RandomLinkValue;
 import teiin.event.Event;
 
@@ -104,6 +106,46 @@ class EntryStore {
         int confirmed = Math.min(capacity.get(), names.size());
         return Optional.of(new Roster(
                 List.copyOf(names.subList(0, confirmed)), List.copyOf(names.subList(confirmed, names.size()))));
+    }
+
+    private static final int PAGE_SIZE = 20;
+
+    private record Counts(int capacity, int total, int skipped) {}
+
+    /** 集計と名簿の間に辞退が入っても、同じ時点の人数と順位を返す。 */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Optional<RosterPage> rosterPage(String eventId, int after) {
+        return jdbc.sql("""
+                        SELECT capacity, total, skipped FROM event
+                        CROSS JOIN (
+                            SELECT count(*) AS total, count(*) FILTER (WHERE seq <= :after) AS skipped
+                              FROM entry WHERE event_id = :eventId AND withdrawn_at IS NULL
+                        ) counts
+                        WHERE id = :eventId
+                        """)
+                .param("eventId", eventId)
+                .param("after", after)
+                .query(Counts.class)
+                .optional()
+                .map(counts -> {
+                    var entries = jdbc.sql("""
+                                    SELECT seq, name FROM entry
+                                     WHERE event_id = :eventId AND withdrawn_at IS NULL AND seq > :after
+                                     ORDER BY seq LIMIT :size
+                                    """)
+                            .param("eventId", eventId)
+                            .param("after", after)
+                            .param("size", PAGE_SIZE)
+                            .query((rs, i) -> new RosterPage.Row(
+                                    rs.getInt("seq"), rs.getString("name"), counts.skipped() + i + 1))
+                            .list();
+                    int confirmed = Math.min(counts.capacity(), counts.total());
+                    return new RosterPage(
+                            confirmed,
+                            counts.total() - confirmed,
+                            entries,
+                            counts.total() - counts.skipped() > entries.size());
+                });
     }
 
     private static EntryView toView(ResultSet rs, int rowNum) throws SQLException {

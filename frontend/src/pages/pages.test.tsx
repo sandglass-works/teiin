@@ -20,7 +20,15 @@ const EVENT = {
   capacity: 8,
 };
 
-const ROSTER = { confirmed: ["あおい", "ぶんた"], waitlisted: [] as string[] };
+const ROSTER = {
+  confirmedCount: 2,
+  waitlistedCount: 0,
+  hasNext: false,
+  entries: [
+    { seq: 1, rank: 1, name: "あおい" },
+    { seq: 2, rank: 2, name: "ぶんた" },
+  ],
+};
 
 const ENTRY = {
   token: "ABCDEFGHIJKLMNOPQRSTUV",
@@ -39,9 +47,9 @@ const serve = (table: Record<string, () => Response>) => {
 };
 
 /** 参加表を開くときの 2 つの読み込み。 */
-const eventPage = (roster: { confirmed: string[]; waitlisted: string[] } = ROSTER, event = EVENT) => ({
+const eventPage = (roster = ROSTER, event = EVENT) => ({
   [`GET /api/events/${event.id}`]: () => Response.json(event),
-  [`GET /api/events/${event.id}/entries`]: () => Response.json(roster),
+  [`GET /api/events/${event.id}/roster`]: () => Response.json(roster),
 });
 
 const sent = (method: string, path: string) =>
@@ -179,7 +187,7 @@ describe("募集を作る", () => {
 
 describe("参加表", () => {
   it("募集の中身を日本時間で出し、誰も申し込んでいなければ枠は空", async () => {
-    serve(eventPage({ confirmed: [], waitlisted: [] }));
+    serve(eventPage({ ...ROSTER, confirmedCount: 0, entries: [] }));
     open(`/events/${EVENT.id}`);
 
     expect(await screen.findByRole("heading", { level: 1, name: "フットサル" })).toBeDefined();
@@ -208,7 +216,17 @@ describe("参加表", () => {
   });
 
   it("定員を超えた申込はキャンセル待ちに待ちの番号つきで並び、ボタンは「キャンセル待ち」になる", async () => {
-    serve(eventPage({ confirmed: ["あおい"], waitlisted: ["ぶんた", "ちなつ"] }, { ...EVENT, capacity: 1 }));
+    serve(
+      eventPage(
+        {
+          ...ROSTER,
+          confirmedCount: 1,
+          waitlistedCount: 2,
+          entries: [...ROSTER.entries, { seq: 3, rank: 3, name: "ちなつ" }],
+        },
+        { ...EVENT, capacity: 1 },
+      ),
+    );
     open(`/events/${EVENT.id}`);
 
     const waiting = await screen.findByRole("list", { name: "キャンセル待ち" });
@@ -399,7 +417,7 @@ describe("申し込む", () => {
     expect(input.value).toBe(ENTRY.name);
     expect(document.activeElement).toBe(input);
     expect(screen.getByRole("meter").getAttribute("aria-valuenow")).toBe("2");
-    expect(sent("GET", entryPath)).toHaveLength(1);
+    expect(sent("GET", `/api/events/${EVENT.id}/roster`)).toHaveLength(1);
 
     expect(saved).toMatchObject({ name: ENTRY.name, requestId: expect.stringMatching(/^[0-9a-f-]{36}$/) });
     serve(entered);

@@ -101,6 +101,52 @@ test("定員を超えた申込はキャンセル待ちになり、参加確定�
   await second.context().close();
 });
 
+test("名簿を20人ずつ開き、境界の辞退後も同じページで人数と待ち順を更新する", async ({ page }) => {
+  const eventResponse = await page.request.post("/api/events", {
+    data: {
+      requestId: crypto.randomUUID(),
+      title: "練習会",
+      startsAt: "2027-01-16T05:00:00Z",
+      place: "広場",
+      capacity: 20,
+    },
+  });
+  expect(eventResponse.ok()).toBeTruthy();
+  const { id } = (await eventResponse.json()) as { id: string };
+  let boundary = "";
+  for (let i = 1; i <= 23; i++) {
+    const entry = await page.request.post(`/api/events/${id}/entries`, {
+      data: { requestId: crypto.randomUUID(), name: "同名" },
+    });
+    expect(entry.ok()).toBeTruthy();
+    if (i === 20) boundary = ((await entry.json()) as { token: string }).token;
+  }
+
+  await page.goto(`/events/${id}`);
+  const rows = page.getByRole("listitem");
+  const confirmed = page.getByRole("list", { name: "参加確定" }).getByRole("listitem");
+  const waiting = page.getByRole("list", { name: "キャンセル待ち" }).getByRole("listitem");
+  await expect(rows).toHaveCount(20);
+  await expect(confirmed.last()).toHaveText("20同名");
+  await expect(page.getByRole("heading", { name: "キャンセル待ち 3 人" })).toBeVisible();
+  const input = page.getByLabel("表示名");
+  await input.fill("入力例");
+  await page.getByRole("button", { name: "次へ" }).click();
+  await expect(page.getByRole("region", { name: "名簿" })).toBeFocused();
+  await expect(rows).toHaveCount(3);
+  await expect(waiting).toHaveText(["1同名", "2同名", "3同名"]);
+
+  expect((await page.request.put(`/api/entries/${boundary}/withdrawal`)).ok()).toBeTruthy();
+  await page.getByRole("button", { name: "最新に更新" }).click();
+  await expect(confirmed).toHaveText(["20同名"]);
+  await expect(waiting).toHaveText(["1同名", "2同名"]);
+  await expect(page.getByRole("heading", { name: "キャンセル待ち 2 人" })).toBeVisible();
+  await page.getByRole("button", { name: "前へ" }).click();
+  await expect(confirmed).toHaveCount(20);
+  await expect(waiting).toHaveCount(0);
+  await expect(input).toHaveValue("入力例");
+});
+
 test("無い取り消しリンクは「見つかりません」", async ({ page }) => {
   await page.goto("/entries/no-such-entry");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("見つかりません");
