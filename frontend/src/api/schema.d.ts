@@ -107,6 +107,7 @@ export interface components {
             title: string;
         };
         NewEntry: {
+            /** @description 前後の空白を除いた文字列 */
             name: string;
             /** Format: uuid */
             requestId: string;
@@ -114,11 +115,13 @@ export interface components {
         NewEvent: {
             /** Format: int32 */
             capacity: number;
+            /** @description 前後の空白を除いた文字列 */
             place: string;
             /** Format: uuid */
             requestId: string;
             /** Format: date-time */
             startsAt: string;
+            /** @description 前後の空白を除いた文字列 */
             title: string;
         };
         ProblemDetail: {
@@ -383,6 +386,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

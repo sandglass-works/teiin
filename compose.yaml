@@ -62,17 +62,13 @@ services:
       PGDATABASE: teiin
       PGUSER: teiin
       PGPASSWORD: teiin
+      APP_PORT: ${APP_PORT:-3000}
     volumes:
-      - ./scripts/seed/sample.sql:/seed/sample.sql:ro
+      - ./scripts/seed:/seed:ro
     depends_on:
       - api
     restart: "no"
-    entrypoint: ["sh", "-c"]
-    command:
-      - |
-        until wget -q -O /dev/null http://api:8080/actuator/health 2>/dev/null; do sleep 1; done
-        psql -v ON_ERROR_STOP=1 -X -q --single-transaction -f /seed/sample.sql
-        echo "サンプルの募集を入れた: http://localhost:${APP_PORT:-3000}/events/sample-full ・ sample-waitlist ・ sample-promoted"
+    entrypoint: ["sh", "/seed/compose.sh"]
 
 volumes:
   db-data-19:

@@ -1,5 +1,5 @@
-import { isRouteErrorResponse } from "react-router";
-import { ApiError } from "./api/client.ts";
+import { data, isRouteErrorResponse } from "react-router";
+import { ApiError, ApiResponseError } from "./api/client.ts";
 
 /**
  * 画面で見せる失敗の種類。API の `title`・`detail` は開発者向けなのでそのまま出さず、状態コードからこれに寄せる。
@@ -17,6 +17,13 @@ export function classify(error: unknown): Failure {
     if (error.status === 404 || error.status === 410) return "not-found";
   }
   return "broken";
+}
+
+/** フォームの送信失敗。エラー状態を返すとルーターは loader を呼び直さず、入力と再送キーが残る。 */
+export function actionFailure(error: unknown) {
+  if (error instanceof ApiError) return data({ failure: classify(error) }, { status: error.status || 503 });
+  if (error instanceof ApiResponseError) return data({ failure: "broken" as const }, { status: 502 });
+  throw error;
 }
 
 /** 失敗の見出しと色。アイコンは `FailureIcon`（ui.tsx）。 */

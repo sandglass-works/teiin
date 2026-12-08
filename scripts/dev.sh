@@ -28,7 +28,9 @@ db=${SPRING_DATASOURCE_URL##*/}
 db=${db%%\?*}
 
 docker compose up -d --wait db >&2
-if ! wt_db_exists "$db"; then
+if wt_is_linked "$ROOT"; then
+  wt_ensure_database "$ROOT" "$db" >&2
+elif ! wt_db_exists "$db"; then
   wt_psql "CREATE DATABASE ${db}"
   echo "dev: database ${db} を作った" >&2
 fi
@@ -53,3 +55,10 @@ web=$!
 pids="$api $web"
 # macOS の /bin/bash（3.2）には `wait -n` が無いので、片方が終わるまで見張る。
 while kill -0 "$api" 2>/dev/null && kill -0 "$web" 2>/dev/null; do sleep 1; done
+rc=0
+for pid in $pids; do
+  if ! kill -0 "$pid" 2>/dev/null; then
+    wait "$pid" || rc=$?
+  fi
+done
+exit "$rc"

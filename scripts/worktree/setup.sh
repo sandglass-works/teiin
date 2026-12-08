@@ -45,15 +45,10 @@ fi
 
 bash "$HERE/env-init.sh" --root "$DIR" >&2
 
-db=$(wt_db_name "$(basename "$DIR")")
+db=$(wt_configured_db "$DIR")
 if ! wt_db_ready; then
   say "DB コンテナ ${WT_DB_CONTAINER} が動いていないので、database ${db} は作らなかった（dev サーバーを立てるときに \`pnpm dev\` が作る）。"
   exit 0
 fi
-if wt_db_exists "$db"; then
-  say "database ${db} はもうある"
-else
-  wt_psql "CREATE DATABASE ${db}" >&2
-  say "database ${db} を作った（表は API の起動時に Flyway が作る）"
-fi
+wt_ensure_database "$DIR" "$db" >&2
 say "できた: ${DIR}（dev サーバーは中で \`pnpm dev\`、止めるのは \`pnpm dev:stop\`）"

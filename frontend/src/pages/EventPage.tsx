@@ -4,6 +4,7 @@ import type { createEntryAction } from "../entries.ts";
 import { savedEntryToken } from "../entries.ts";
 import type { eventLoader } from "../events.ts";
 import { formatStartsAt, newRequestId } from "../events.ts";
+import { validateText } from "../formText.ts";
 import PageHeading from "../PageHeading.tsx";
 import { PATHS } from "../paths.ts";
 import {
@@ -146,7 +147,7 @@ function EntryForm({ full }: { full: boolean }) {
           aria-label="表示名"
           placeholder="表示名"
           required
-          maxLength={30}
+          onChange={(e) => validateText(e.currentTarget, 30)}
           autoComplete="nickname"
           className="min-w-0 flex-1 rounded-xl border border-slate-400 bg-white px-3 py-3 text-base focus-visible:outline-2 focus-visible:outline-sky-700 user-invalid:border-rose-600"
         />

@@ -3,6 +3,7 @@ import { Form, useActionData, useNavigation } from "react-router";
 import type { createEventAction } from "../events.ts";
 import { newRequestId } from "../events.ts";
 import { FAILURE_LOOK } from "../failure.ts";
+import { validateText } from "../formText.ts";
 import PageHeading from "../PageHeading.tsx";
 import { CalendarIcon, FailureIcon, PeopleIcon, PlaceIcon, Spinner } from "../ui.tsx";
 
@@ -27,7 +28,7 @@ export default function CreateEventPage() {
           aria-label="題"
           placeholder="題"
           required
-          maxLength={100}
+          onChange={(e) => validateText(e.currentTarget, 100)}
           autoComplete="off"
           className="border-b-2 border-slate-300 bg-transparent py-2 text-2xl font-bold focus:border-sky-500 focus:outline-none user-invalid:border-rose-500"
         />
@@ -37,7 +38,14 @@ export default function CreateEventPage() {
         </label>
         <label className="flex items-center gap-3">
           <PlaceIcon className="size-6 shrink-0 text-slate-400" />
-          <input name="place" aria-label="場所" placeholder="場所" required maxLength={100} className={FIELD} />
+          <input
+            name="place"
+            aria-label="場所"
+            placeholder="場所"
+            required
+            onChange={(e) => validateText(e.currentTarget, 100)}
+            className={FIELD}
+          />
         </label>
         <label className="flex items-center gap-3">
           <PeopleIcon className="size-6 shrink-0 text-slate-400" />

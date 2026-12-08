@@ -54,14 +54,16 @@ wt_is_linked "$ROOT" || {
   exit 1
 }
 
+wt_lock_resources "$ROOT" || exit 1
+
 # 他の worktree が .env で持っているポート（自分は除く）。
 claimed_ports() {
   local path
   git -C "$ROOT" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' | while IFS= read -r path; do
     [ "$path" = "$ROOT" ] && continue
     [ -f "$path/.env" ] || continue
-    wt_env_value "$path/.env" WEB_PORT
-    wt_env_value "$path/.env" SERVER_PORT
+    wt_env_value "$path/.env" WEB_PORT || exit 1
+    wt_env_value "$path/.env" SERVER_PORT || exit 1
   done
 }
 
@@ -71,15 +73,17 @@ listening() {
 
 # 画面と API のポートを1組で選ぶ（`画面 API`）。
 pick_ports() {
-  local claimed slot web api
-  claimed=" $(claimed_ports | tr '\n' ' ') "
+  local slot web api
   slot=$WT_SLOT_FIRST
   while [ "$slot" -le "$WT_SLOT_LAST" ]; do
     read -r web api <<<"$(wt_slot_ports "$slot")"
+    # 片方だけ指定されていてもその値を使い、相方の割り当てとの重複も調べる。
+    web=${existing_web:-$web}
+    api=${existing_api:-$api}
     case "$claimed" in
       *" $web "* | *" $api "*) ;;
       *)
-        if ! listening "$web" && ! listening "$api"; then
+        if [ "$web" != "$api" ] && ! listening "$web" && ! listening "$api"; then
           printf '%s %s' "$web" "$api"
           return 0
         fi
@@ -94,12 +98,22 @@ main_root=$(wt_main_root "$ROOT")
 source_file="$main_root/.env"
 [ -f "$source_file" ] || source_file="$ROOT/.env.example"
 
-db_name=$(wt_db_name "$(basename "$ROOT")")
+db_name=$(wt_configured_db "$ROOT") || exit 1
+if [ -z "$db_name" ]; then
+  gitdir=$(git rev-parse --path-format=absolute --git-dir) || exit 1
+  db_name=$(wt_db_name "$(basename "$ROOT")" "$gitdir") || exit 1
+fi
 db_port=$(wt_env_value "$source_file" DB_PORT)
 url=$(wt_jdbc_url "$db_name" "${db_port:-$WT_DB_HOST_PORT}")
 
 existing_web=$(wt_env_value .env WEB_PORT)
 existing_api=$(wt_env_value .env SERVER_PORT)
+claimed=$(claimed_ports | tr '\n' ' ') || { echo "env:init: 使用中のポートを調べられない" >&2; exit 1; }
+claimed=" $claimed "
+for port in "$existing_web" "$existing_api"; do
+  [ -n "$port" ] || continue
+  case "$claimed" in *" $port "*) echo "env:init: 設定済みのポートが別の作業場所と重なる" >&2; exit 1 ;; esac
+done
 if [ -n "$existing_web" ] && [ -n "$existing_api" ]; then
   web=$existing_web
   api=$existing_api
@@ -122,51 +136,38 @@ value_of() {
   esac
 }
 
-# 既に .env がある … 既存行には触らない。足りないキーだけ末尾へ足す。
+missing="$REQUIRED"
 if [ -f .env ]; then
   missing=""
   for key in $REQUIRED; do
-    grep -q "^[[:space:]]*${key}=" .env || missing="${missing}${key} "
+    [ -n "$(wt_env_value .env "$key")" ] || missing="${missing}${key} "
   done
   [ -n "$missing" ] || {
     echo "env:init: .env は揃っている（${where}）。何もしない。"
     exit 0
   }
-  if [ "$DRY" = true ]; then
-    echo "env:init: [dry-run] .env の末尾へ追記する: ${missing}（${where}）"
-    exit 0
-  fi
-  {
-    echo ""
-    echo "# env-init が追記"
-    for key in $missing; do echo "${key}=$(value_of "$key")"; done
-  } >>.env || exit 1
-  echo "env:init: .env へ ${missing}を追記した（${where}）。既存の行は触っていない。"
-  exit 0
-fi
-
-[ -f "$source_file" ] || {
+elif [ ! -f "$source_file" ]; then
   echo "env:init: 写す元（本体の .env か .env.example）が無い。" >&2
   exit 1
-}
+fi
 
 if [ "$DRY" = true ]; then
-  echo "env:init: [dry-run] ${source_file##*/} から .env を作る（${where}）。"
+  echo "env:init: [dry-run] .env に ${missing}を用意する（${where}）。"
   exit 0
 fi
 
-tmp=".env.env-init.$$"
+# 既存設定の補完も新規作成も、1組がそろった状態で一度に公開する。
+tmp=$(mktemp .env.env-init.XXXXXX) || exit 1
+trap 'rm -f "$tmp"' EXIT
+if [ -f .env ]; then
+  cat .env >"$tmp" || exit 1
+else
+  awk -v re="$OWN_LINES" '$0 ~ re { next } { print }' "$source_file" >"$tmp" || exit 1
+fi
 {
-  awk -v re="$OWN_LINES" '$0 ~ re { next } { print }' "$source_file"
   echo ""
   echo "# env-init が書いた（この worktree の待受ポートと database）"
-  for key in $REQUIRED; do echo "${key}=$(value_of "$key")"; done
-} >"$tmp" || {
-  rm -f "$tmp"
-  exit 1
-}
-mv "$tmp" .env || {
-  rm -f "$tmp"
-  exit 1
-}
-echo "env:init: .env を作った（${where}）。"
+  for key in $missing; do echo "${key}=$(value_of "$key")" || exit 1; done
+} >>"$tmp" || exit 1
+mv "$tmp" .env || exit 1
+echo "env:init: .env を用意した（${where}）。"

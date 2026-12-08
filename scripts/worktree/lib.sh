@@ -11,7 +11,7 @@
 #   wt_find <名前> [<作業ツリー>] … 登録済みの worktree のうち、ディレクトリ名がそれのもののパス
 #   wt_is_linked <作業ツリー>     … それが（本体ではなく）追加の worktree なら 0
 #   wt_parse_name <名前>          … `種類|番号|slug|ディレクトリ名`（番号の無い名前は種類 wt）
-#   wt_db_name <ディレクトリ名>   … その worktree 専用の database 名（wt_<名前>）
+#   wt_db_name <ディレクトリ名> [<gitdir>] … 新しい worktree 専用の database 名
 #   wt_slot_ports <スロット>      … そのスロットの `画面のポート API のポート`
 #   wt_busy_pids <パス> [<除くPID>] … cwd がその中にあるプロセスの PID（1行1つ）
 #   wt_owns <作業場所> <cwd>      … その cwd がその作業場所のものなら 0（中にある別の worktree は除く）
@@ -98,11 +98,49 @@ wt_parse_name() {
 }
 
 # postgres の識別子は63バイトまで。英小文字・数字・_ だけにする（引用符なしで書けるように）。
-wt_db_name() {
+wt_legacy_db_name() {
   local name
   name=$(printf '%s' "$1" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9' '_')
   name="wt_${name}"
   printf '%s' "${name:0:63}"
+}
+
+# 読める接頭辞を残し、置換や切り詰めの前の名前（指定時は git の登録場所も）を区別する。
+wt_db_name() {
+  local prefix digest
+  prefix=$(wt_legacy_db_name "$1") || return 1
+  digest=$(printf '%s' "${2:-$1}" | git hash-object --stdin) || return 1
+  printf '%s_%s' "${prefix:0:32}" "${digest:0:24}"
+}
+
+# Git 共通ディレクトリの同じ inode をロックする。fd 9 を持つシェルの終了時に OS が解放する。
+# macOS には flock コマンドが無いため Perl の flock で継承した記述子をロックする。
+wt_lock_resources() {
+  local common
+  common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir) || return 1
+  exec 9>>"$common/teiin-resources.lock" || return 1
+  perl -e 'flock(STDIN, 2) or die "worktree の割り当てをロックできない: $!"' <&9
+}
+
+wt_configured_db() {
+  local url db
+  url=$(wt_env_value "$1/.env" SPRING_DATASOURCE_URL) || return 1
+  db=${url##*/}
+  printf '%s' "${db%%\?*}"
+}
+
+# 移行前から同じ DB を指していた作業場所が複数あれば、人がデータを分けるまで共有しない。
+wt_check_legacy_db() {
+  local dir="$1" db="$2" paths path other
+  paths=$(git -C "$dir" worktree list --porcelain | sed -n 's/^worktree //p') || return 1
+  while IFS= read -r path; do
+    [ "$path" != "$dir" ] || continue
+    other=$(wt_configured_db "$path") || return 1
+    if [ "$other" = "$db" ]; then
+      echo "複数の作業場所が同じ旧 database を指すため使わない" >&2
+      return 1
+    fi
+  done <<<"$paths"
 }
 
 wt_slot_ports() {
@@ -123,6 +161,53 @@ wt_db_exists() {
   [ "$(wt_psql "SELECT 1 FROM pg_database WHERE datname = '$1'")" = "1" ]
 }
 
+# PostgreSQL のコメントと git の worktree 登録の両方に、同じ所有情報を記録する。
+wt_db_owner() {
+  wt_psql "SELECT COALESCE(shobj_description(oid, 'pg_database'), '-') FROM pg_database WHERE datname = '$1'"
+}
+
+wt_db_record() {
+  git -C "$1" rev-parse --path-format=absolute --git-path teiin-database
+}
+
+wt_ensure_database() (
+  local dir="$1" db="$2" name gitdir record remote owner saved
+  wt_lock_resources "$dir" || return 1
+  gitdir=$(git -C "$dir" rev-parse --path-format=absolute --git-dir) || return 1
+  record=$(wt_db_record "$dir") || return 1
+  name=$(basename "$dir")
+  if ! [[ "$db" =~ ^wt_[a-z0-9_]{1,60}$ ]]; then
+    echo "worktree 用の database 名を確認できない" >&2
+    return 1
+  fi
+  if [ ! -f "$record" ] && [ "$db" != "$(wt_db_name "$name" "$gitdir")" ] && [ "$db" != "$(wt_legacy_db_name "$name")" ]; then
+    echo "登録と接続先が一致しないため database を使わない" >&2
+    return 1
+  fi
+  if [ "$db" = "$(wt_legacy_db_name "$name")" ]; then
+    wt_check_legacy_db "$dir" "$db" || return 1
+  fi
+  remote=$(wt_db_owner "$db") || return 1
+  if [ -f "$record" ]; then
+    read -r saved owner <"$record" && [ "$saved" = "$db" ] && [[ "$owner" =~ ^[a-f0-9]{32}$ ]] || return 1
+  elif [ "$remote" = "-" ] && [ "$db" = "$(wt_legacy_db_name "$name")" ]; then
+    # 既存の旧形式は接続を維持するが、自動削除できる所有物にはしない。
+    return 0
+  elif [ -z "$remote" ]; then
+    owner=$(node -p 'require("node:crypto").randomBytes(16).toString("hex")') || return 1
+    printf '%s %s\n' "$db" "$owner" >"$record.tmp" && mv "$record.tmp" "$record" || return 1
+  else
+    echo "既存の database の所有者を確認できないため使わない" >&2
+    return 1
+  fi
+  if [ -z "$remote" ]; then
+    wt_psql "CREATE DATABASE ${db}" && wt_psql "COMMENT ON DATABASE ${db} IS 'teiin-worktree:${owner}'"
+  elif [ "$remote" != "teiin-worktree:$owner" ]; then
+    echo "database の所有情報が一致しないため使わない" >&2
+    return 1
+  fi
+)
+
 wt_db_ready() {
   docker exec "$WT_DB_CONTAINER" pg_isready -q -U "$WT_DB_USER" >/dev/null 2>&1
 }
@@ -131,9 +216,24 @@ wt_db_ready() {
 # セッションやターミナル）。消す側が同じ判定で「使われている」を見る。
 wt_busy_pids() {
   local path="$1" me="${2:-$$}"
-  lsof -nP -d cwd -Fpn 2>/dev/null | awk -v p="$path" -v me="$me" '
+  local listing
+  listing=$(lsof -nP -d cwd -Fpn 2>/dev/null) || return 1
+  awk -v p="$path" -v me="$me" '
     /^p/ { pid = substr($0, 2) }
-    /^n/ { n = substr($0, 2); if ((n == p || index(n, p "/") == 1) && pid != me) print pid }' | sort -u
+    /^n/ { n = substr($0, 2); if ((n == p || index(n, p "/") == 1) && pid != me) print pid }' <<<"$listing" | sort -u
+}
+
+# 保管用の .gitkeep だけを除き、メモの名前は出力しない。調べられなかったときも残す。
+wt_check_memos() {
+  local files
+  files=$(git -C "$1" ls-files --cached --others -- personal-memos/ ':(exclude)personal-memos/.gitkeep' 2>/dev/null) || {
+    echo "個人メモを確認できないため残した"
+    return 1
+  }
+  if [ -n "$files" ]; then
+    echo "個人メモがあるため残した"
+    return 1
+  fi
 }
 
 # cwd がその作業場所のものか（dev サーバーの停止が kill してよい相手か）。

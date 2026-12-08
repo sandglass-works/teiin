@@ -20,13 +20,16 @@ export class ApiError extends Error {
   }
 }
 
+/** HTTP の成功応答から、必要な JSON 本文を読み取れなかった。 */
+export class ApiResponseError extends Error {}
+
 /** 型つきの API の呼び口を作る。同じオリジンの `/api` を呼ぶ（dev は Vite が、一式は nginx が API へ渡す）。 */
 export const createApi = (options?: ClientOptions) => createClient<paths>(options);
 
 export const api = createApi();
 
 /**
- * `api.GET(...)` などの結果からデータを取り出す。失敗なら `ApiError` を投げる。
+ * `api.GET(...)` などの結果からデータを取り出す。通信・HTTP・応答形式の失敗を区別する。
  *
  *   const event = await call(api.GET("/api/events/{eventId}", { params: { path: { eventId } }, signal }));
  */
@@ -37,10 +40,12 @@ export async function call<D, E>(request: Promise<{ data?: D; error?: E; respons
   } catch (cause) {
     // 画面を離れて取り消した呼び出しは、失敗として見せない（React Router が捨てる）。
     if (cause instanceof DOMException && cause.name === "AbortError") throw cause;
+    if (cause instanceof SyntaxError) throw new ApiResponseError("API の応答を読み取れません", { cause });
     throw new ApiError(0, undefined, { cause });
   }
   if (!result.response.ok) throw new ApiError(result.response.status, asProblem(result.error));
-  return result.data as D;
+  if (result.data == null) throw new ApiResponseError("API の応答に必要な本文がありません");
+  return result.data;
 }
 
 /** ProblemDetail の形をしていれば取り出す（API の手前で落ちたとき、本文は HTML や空になる）。 */
