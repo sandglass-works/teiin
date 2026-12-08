@@ -64,7 +64,10 @@ beforeEach(() => {
   fetchMock.mockReset();
   localStorage.clear();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe("募集を作る", () => {
   const fill = () => {
@@ -165,7 +168,8 @@ describe("参加表", () => {
     ).toEqual(["1あおい", "2ぶんた"]);
     expect(screen.getByRole("meter", { name: "参加確定" }).getAttribute("aria-valuenow")).toBe("2");
     expect(screen.queryByRole("list", { name: "キャンセル待ち" })).toBeNull();
-    expect(screen.getByRole("button", { name: "申し込む" })).toBeDefined();
+    const seats = screen.getByRole("region", { name: "参加枠" });
+    expect(within(seats).getByRole("button", { name: "申し込む" })).toBeDefined();
   });
 
   it("定員を超えた申込はキャンセル待ちに待ちの番号つきで並び、ボタンは「キャンセル待ち」になる", async () => {
@@ -192,11 +196,33 @@ describe("参加表", () => {
     open(`/events/${EVENT.id}`);
 
     const link = `${window.location.origin}/events/${EVENT.id}`;
-    expect((await screen.findByLabelText<HTMLInputElement>("参加表のリンク")).value).toBe(link);
-    fireEvent.click(screen.getByRole("button", { name: "リンクをコピー" }));
-    expect(await screen.findByRole("button", { name: "コピーしました" })).toBeDefined();
+    expect((await screen.findByLabelText<HTMLInputElement>("募集リンク")).value).toBe(link);
+    fireEvent.click(screen.getByRole("button", { name: "募集リンクをコピー" }));
+    expect(await screen.findByText("コピーしました")).toBeDefined();
     expect(writeText).toHaveBeenCalledWith(link);
-    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ["コピー機能が無い", undefined],
+    [
+      "コピーが拒否された",
+      {
+        writeText: async () => {
+          throw new Error("denied");
+        },
+      },
+    ],
+  ])("%sときはリンクを選択し、手動でコピーできると伝える", async (_reason, clipboard) => {
+    vi.stubGlobal("navigator", { ...navigator, clipboard });
+    serve(eventPage());
+    open(`/events/${EVENT.id}`);
+
+    const input = await screen.findByRole<HTMLInputElement>("textbox", { name: /リンク/ });
+    fireEvent.click(screen.getByRole("button", { name: /コピー/ }));
+    expect(await screen.findByText("選択したリンクをコピーしてください")).toBeDefined();
+    expect(document.activeElement).toBe(input);
+    expect(input.selectionStart).toBe(0);
+    expect(input.selectionEnd).toBe(input.value.length);
   });
 
   it("無い募集は「見つかりません」", async () => {
@@ -284,15 +310,17 @@ describe("自分の申込", () => {
     expect(screen.getByText("ちなつ")).toBeDefined();
     expect(screen.getByText("12/5(土) 14:00")).toBeDefined();
     expect(screen.getByRole("link", { name: "参加表: フットサル" }).getAttribute("href")).toBe(`/events/${EVENT.id}`);
-    expect(screen.getByLabelText<HTMLInputElement>("取り消しリンク").value).toBe(
-      `${window.location.origin}/entries/${ENTRY.token}`,
-    );
+    const privateLink = screen.getByRole<HTMLInputElement>("textbox", {
+      name: "本人用の取り消しリンク",
+      description: "他の人には共有しないでください。",
+    });
+    expect(privateLink.value).toBe(`${window.location.origin}/entries/${ENTRY.token}`);
   });
 
   it("キャンセル待ちなら待ちの番号を出す", async () => {
     serve(entryPage({ ...ENTRY, status: "WAITLISTED", waitingNumber: 3 }));
     open(`/entries/${ENTRY.token}`);
-    expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("キャンセル待ち3");
+    expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("キャンセル待ち3番目");
   });
 
   it("辞退は確かめてから送り、済んだら「辞退しました」になって入口と辞退のボタンが消える", async () => {
@@ -318,7 +346,7 @@ describe("自分の申込", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "辞退しました" })).toBeDefined();
     expect(sent("PUT", withdrawalPath)).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "辞退する" })).toBeNull();
-    expect(screen.queryByLabelText("取り消しリンク")).toBeNull();
+    expect(screen.queryByLabelText("本人用の取り消しリンク")).toBeNull();
     expect(localStorage.getItem(`teiin:entry:${EVENT.id}`)).toBeNull();
   });
 

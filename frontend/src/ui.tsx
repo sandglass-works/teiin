@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { FAILURE_LOOK, type Failure } from "./failure.ts";
 
 /** 線で描くアイコン（24×24）。読み上げには出さない（意味はボタンや欄の名前で持つ）。 */
@@ -109,6 +109,15 @@ export function CopyIcon({ className }: { className: string }) {
   );
 }
 
+function LockIcon({ className }: { className: string }) {
+  return (
+    <Icon className={className}>
+      <rect x="4" y="10" width="16" height="11" rx="2" />
+      <path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3" />
+    </Icon>
+  );
+}
+
 /** 済みの印。 */
 export function CheckIcon({ className }: { className: string }) {
   return (
@@ -156,38 +165,67 @@ export function ChevronIcon({ className }: { className: string }) {
 }
 
 /** リンクと、それを写すボタン。写せない環境（http で開いたときなど）でも、欄から選んで写せる。 */
-export function CopyLink({ link, label }: { link: string; label: string }) {
-  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
-  const copy = () => {
-    navigator.clipboard.writeText(link).then(
-      () => setState("copied"),
-      () => setState("failed"),
-    );
+export function CopyLink({ link, kind }: { link: string; kind: "event" | "entry" }) {
+  const privateLink = kind === "entry";
+  const label = privateLink ? "本人用の取り消しリンク" : "募集リンク";
+  const LinkMark = privateLink ? LockIcon : LinkIcon;
+  const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const [state, setState] = useState<"idle" | "copying" | "copied" | "failed">("idle");
+  const copy = async () => {
+    setState("copying");
+    try {
+      await navigator.clipboard.writeText(link);
+      setState("copied");
+    } catch {
+      input.current?.focus();
+      input.current?.select();
+      setState("failed");
+    }
   };
-  const look = {
-    idle: "bg-sky-600 text-white",
-    copied: "bg-emerald-500 text-white",
-    failed: "bg-rose-100 text-rose-600",
+  const { Mark, tone, message } = {
+    idle: { Mark: CopyIcon, tone: "bg-white text-slate-700", message: "" },
+    copying: { Mark: Spinner, tone: "bg-slate-100 text-slate-600", message: "コピー中" },
+    copied: { Mark: CheckIcon, tone: "bg-emerald-100 text-emerald-800", message: "コピーしました" },
+    failed: { Mark: RetryIcon, tone: "bg-rose-50 text-rose-700", message: "選択したリンクをコピーしてください" },
   }[state];
 
   return (
-    <div className="flex items-center gap-2 rounded-full border border-slate-300 bg-white p-1 pl-4">
-      <LinkIcon className="size-5 shrink-0 text-slate-400" />
-      <input
-        readOnly
-        value={link}
-        aria-label={label}
-        onFocus={(e) => e.currentTarget.select()}
-        className="min-w-0 flex-1 truncate bg-transparent text-sm text-slate-600 focus:outline-none"
-      />
-      <button
-        type="button"
-        onClick={copy}
-        aria-label={state === "copied" ? "コピーしました" : "リンクをコピー"}
-        className={`grid size-11 shrink-0 place-items-center rounded-full shadow active:scale-95 ${look}`}
-      >
-        {state === "copied" ? <CheckIcon className="size-5" /> : <CopyIcon className="size-5" />}
-      </button>
+    <div className={privateLink ? "rounded-2xl border border-slate-300 bg-slate-50 p-4" : ""}>
+      <div className="flex items-center gap-3">
+        <LinkMark className="size-5 shrink-0 text-slate-600" />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <label htmlFor={id} className="text-sm font-bold text-slate-800">
+            {label}
+          </label>
+          <input
+            id={id}
+            ref={input}
+            readOnly
+            value={link}
+            aria-describedby={privateLink ? `${id}-notice` : undefined}
+            onFocus={(e) => e.currentTarget.select()}
+            className="w-full truncate rounded-sm bg-transparent py-1 text-sm text-slate-600 focus-visible:outline-2 focus-visible:outline-sky-700"
+          />
+        </div>
+        <button
+          type="button"
+          onClick={copy}
+          disabled={state === "copying"}
+          aria-label={`${label}をコピー`}
+          className={`grid size-11 shrink-0 place-items-center rounded-xl border border-current/25 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700 ${tone}`}
+        >
+          <Mark className="size-5" />
+        </button>
+      </div>
+      {privateLink && (
+        <p id={`${id}-notice`} className="mt-2 text-sm text-slate-700">
+          他の人には共有しないでください。
+        </p>
+      )}
+      <p role="status" className={state === "failed" ? "mt-2 text-sm font-bold text-rose-700" : "sr-only"}>
+        {message}
+      </p>
     </div>
   );
 }

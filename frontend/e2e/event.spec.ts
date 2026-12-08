@@ -13,7 +13,7 @@ test("幹事が募集を作ると参加表へ移り、そのリンクを別の�
   await expect(page.getByText("12/5(土) 14:00")).toBeVisible();
   await expect(page.getByRole("meter", { name: "参加確定" })).toHaveAttribute("aria-valuemax", "8");
 
-  const link = await page.getByLabel("参加表のリンク").inputValue();
+  const link = await page.getByRole("textbox", { name: "募集リンク" }).inputValue();
   expect(link).toBe(page.url());
 
   // 戻っても作る画面には戻らない（作り直しを防ぐ）。
