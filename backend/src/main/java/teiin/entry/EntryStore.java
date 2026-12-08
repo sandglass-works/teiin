@@ -37,7 +37,7 @@ class EntryStore {
     Optional<Entry> create(String eventId, NewEntry draft) {
         return jdbc.sql("""
                         WITH slot AS (
-                            UPDATE event SET entry_count = entry_count + 1 WHERE id = :eventId
+                            UPDATE event SET entry_count = entry_count + 1 WHERE id = :eventId AND NOT closed
                             RETURNING entry_count
                         ), accepted AS (
                             INSERT INTO entry (token, event_id, seq, request_id, name)
@@ -59,7 +59,26 @@ class EntryStore {
                     return token;
                 })
                 .optional()
+                .or(() -> retryAfterClosure(eventId, draft))
                 .flatMap(this::find);
+    }
+
+    /** 締切と競合したときも、締切前に受け付けた申込の再送だけは元のリンクを返す。 */
+    private Optional<String> retryAfterClosure(String eventId, NewEntry draft) {
+        return jdbc.sql("""
+                        SELECT e.token FROM event ev LEFT JOIN entry e
+                            ON e.event_id = ev.id AND e.request_id = :requestId AND e.name = :name
+                         WHERE ev.id = :eventId AND ev.closed
+                        """)
+                .param("eventId", eventId)
+                .param("requestId", draft.requestId())
+                .param("name", draft.name())
+                .query((rs, rowNum) -> {
+                    String token = rs.getString("token");
+                    if (token == null) throw new EventClosed();
+                    return token;
+                })
+                .optional();
     }
 
     /** 取り消しリンクの値から、申込と今の状態を引く。 */
@@ -70,7 +89,7 @@ class EntryStore {
     Optional<EntryView> findView(String token) {
         return jdbc.sql("""
                         SELECT e.token, e.event_id, e.name, e.withdrawn_at IS NOT NULL AS withdrawn,
-                               ev.capacity, ev.title, ev.place, ev.starts_at,
+                               ev.capacity, ev.closed, ev.title, ev.place, ev.starts_at,
                                (SELECT count(*) FROM entry a
                                  WHERE a.event_id = e.event_id AND a.withdrawn_at IS NULL AND a.seq <= e.seq) AS rank
                           FROM entry e JOIN event ev ON ev.id = e.event_id
@@ -167,7 +186,8 @@ class EntryStore {
                 rs.getString("title"),
                 rs.getObject("starts_at", OffsetDateTime.class).toInstant(),
                 rs.getString("place"),
-                capacity);
+                capacity,
+                rs.getBoolean("closed"));
         return new EntryView(entry, event);
     }
 }

@@ -15,4 +15,5 @@ public record Event(
         @Schema(requiredMode = RequiredMode.REQUIRED) String title,
         @Schema(requiredMode = RequiredMode.REQUIRED) Instant startsAt,
         @Schema(requiredMode = RequiredMode.REQUIRED) String place,
-        @Schema(requiredMode = RequiredMode.REQUIRED) int capacity) {}
+        @Schema(requiredMode = RequiredMode.REQUIRED) int capacity,
+        @Schema(requiredMode = RequiredMode.REQUIRED) boolean closed) {}

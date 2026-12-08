@@ -129,6 +129,13 @@ class EntryController {
         return store.withdraw(entryToken).orElseThrow(EntryController::notFound);
     }
 
+    @ExceptionHandler(EventClosed.class)
+    ProblemDetail closed() {
+        var problem = ProblemDetail.forStatus(HttpStatus.CONFLICT);
+        problem.setProperty("code", "event-closed");
+        return problem;
+    }
+
     @ExceptionHandler(EntryRequestConflict.class)
     ProblemDetail conflictingRequest() {
         return ProblemDetail.forStatus(HttpStatus.CONFLICT);

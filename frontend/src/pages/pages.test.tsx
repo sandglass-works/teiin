@@ -18,6 +18,12 @@ const EVENT = {
   startsAt: "2026-12-05T05:00:00Z",
   place: "市民体育館",
   capacity: 8,
+  closed: false,
+};
+
+const createdPage = {
+  "POST /api/events": () => Response.json({ ...EVENT, organizerToken: "organizer-example" }, { status: 201 }),
+  "GET /api/manage/organizer-example": () => Response.json(EVENT),
 };
 
 const ROSTER = {
@@ -85,14 +91,14 @@ describe("募集を作る", () => {
     fireEvent.change(screen.getByLabelText("定員（人）"), { target: { value: "8" } });
   };
 
-  it("題・日時（日本時間）・場所・定員を送り、作れたら参加表へ移る", async () => {
-    serve({ "POST /api/events": () => Response.json(EVENT, { status: 201 }), ...eventPage() });
+  it("題・日時（日本時間）・場所・定員を送り、作れたら幹事用画面へ移る", async () => {
+    serve(createdPage);
     const router = open("/");
     fill();
     fireEvent.click(screen.getByRole("button", { name: "作る" }));
 
-    expect(await screen.findByRole("heading", { level: 1, name: "フットサル" })).toBeDefined();
-    expect(router.state.location.pathname).toBe(`/events/${EVENT.id}`);
+    expect(await screen.findByRole("heading", { level: 1, name: "幹事用の募集管理" })).toBeDefined();
+    expect(router.state.location.pathname).toBe("/manage/organizer-example");
     // 作る画面へ戻れないよう、履歴を置き換えている。
     expect(router.state.historyAction).toBe("REPLACE");
 
@@ -110,7 +116,7 @@ describe("募集を作る", () => {
   });
 
   it("題と場所は前後の空白を除いて100文字までを送り、補助平面の文字も1文字に数える", async () => {
-    serve({ "POST /api/events": () => Response.json(EVENT, { status: 201 }), ...eventPage() });
+    serve(createdPage);
     open("/");
     fill();
     const limit = "𠮷".repeat(100);
@@ -124,7 +130,7 @@ describe("募集を作る", () => {
       expect(input.checkValidity()).toBe(true);
     }
     fireEvent.click(screen.getByRole("button", { name: "作る" }));
-    await screen.findByRole("heading", { level: 1, name: EVENT.title });
+    await screen.findByRole("heading", { level: 2, name: EVENT.title });
     expect(await sent("POST", "/api/events")[0]?.json()).toMatchObject({ title: limit, place: limit });
   });
 
@@ -148,9 +154,9 @@ describe("募集を作る", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("つながりません");
     expect((screen.getByLabelText("題") as HTMLInputElement).value).toBe("フットサル");
 
-    serve({ "POST /api/events": () => Response.json(EVENT, { status: 201 }), ...eventPage() });
+    serve(createdPage);
     fireEvent.click(screen.getByRole("button", { name: "作る" }));
-    await screen.findByRole("heading", { level: 1, name: "フットサル" });
+    await screen.findByRole("heading", { level: 1, name: "幹事用の募集管理" });
 
     const [first, second] = await Promise.all(
       fetchMock.mock.calls
@@ -185,7 +191,32 @@ describe("募集を作る", () => {
   });
 });
 
+describe("幹事用リンク", () => {
+  it("無効な幹事用リンクは「見つかりません」と表示する", async () => {
+    serve({});
+    open("/manage/absent");
+    expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("見つかりません");
+  });
+
+  it("通信が切れたときは読み込みをやり直せる", async () => {
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    open("/manage/example");
+    expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("つながりません");
+    expect(screen.getByRole("button", { name: "もう一度読み込む" })).toBeDefined();
+  });
+});
+
 describe("参加表", () => {
+  it("締切済みでもこの端末の本人用リンクから申込を開ける", async () => {
+    localStorage.setItem(`teiin:entry:${EVENT.id}`, ENTRY.token);
+    serve(eventPage(ROSTER, { ...EVENT, closed: true }));
+    open(`/events/${EVENT.id}`);
+    expect(await screen.findByText("締切済み")).toBeDefined();
+    expect(screen.getByRole("link", { name: "自分の申込" }).getAttribute("href")).toBe(`/entries/${ENTRY.token}`);
+    expect(screen.queryByRole("button", { name: "別の参加者を申し込む" })).toBeNull();
+    expect(screen.queryByLabelText("表示名")).toBeNull();
+  });
+
   it("募集の中身を日本時間で出し、誰も申し込んでいなければ枠は空", async () => {
     serve(eventPage({ ...ROSTER, confirmedCount: 0, entries: [] }));
     open(`/events/${EVENT.id}`);

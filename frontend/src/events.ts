@@ -42,7 +42,18 @@ export function newRequestId(): string {
 
 const text = (form: FormData, name: string) => String(form.get(name) ?? "");
 
-/** 募集を作る（`/` の送信）。作れたら参加表へ移る。戻るで入力の画面に戻らないよう、履歴は置き換える。 */
+function eventDetails(form: FormData) {
+  return {
+    title: stripText(text(form, "title")),
+    startsAt: toStartsAt(text(form, "startsAt")),
+    place: stripText(text(form, "place")),
+    capacity: Number(text(form, "capacity")),
+  };
+}
+
+const eventFields = ["title", "startsAt", "place", "capacity"];
+
+/** 募集を作る（`/` の送信）。作れたら幹事用画面へ移る。戻るで入力の画面に戻らないよう、履歴は置き換える。 */
 export async function createEventAction({ request }: ActionFunctionArgs) {
   const form = await request.formData();
   try {
@@ -50,18 +61,15 @@ export async function createEventAction({ request }: ActionFunctionArgs) {
       api.POST("/api/events", {
         body: {
           requestId: text(form, "requestId"),
-          title: stripText(text(form, "title")),
-          startsAt: toStartsAt(text(form, "startsAt")),
-          place: stripText(text(form, "place")),
-          capacity: Number(text(form, "capacity")),
+          ...eventDetails(form),
         },
         signal: request.signal,
       }),
     );
-    return replace(generatePath(PATHS.event, { eventId: event.id }));
+    return replace(generatePath(PATHS.manage, { organizerToken: event.organizerToken }));
   } catch (error) {
     // 入力はフォームに残したまま、その場で失敗を見せる。同じ requestId で送り直せるので、押し直しても二重にならない。
-    return formFailure(error, ["title", "startsAt", "place", "capacity"]);
+    return formFailure(error, eventFields);
   }
 }
 
@@ -82,4 +90,34 @@ export async function readEvent(eventId: string, signal: AbortSignal, cursors: n
     ),
   ]);
   return { event, roster, cursors };
+}
+
+export function manageLoader({ params, request }: LoaderFunctionArgs) {
+  return call(
+    api.GET("/api/manage/{organizerToken}", {
+      params: { path: { organizerToken: params["organizerToken"] ?? "" } },
+      signal: request.signal,
+    }),
+  );
+}
+
+export async function manageAction({ params, request }: ActionFunctionArgs) {
+  const organizerToken = params["organizerToken"] ?? "";
+  const options = { params: { path: { organizerToken } }, signal: request.signal };
+  const form = await request.formData();
+  try {
+    switch (form.get("intent")) {
+      case "close":
+        await call(api.PUT("/api/manage/{organizerToken}/closure", options));
+        break;
+      case "edit":
+        await call(api.PUT("/api/manage/{organizerToken}", { ...options, body: eventDetails(form) }));
+        break;
+      default:
+        throw new Response(null, { status: 400 });
+    }
+    return replace(generatePath(PATHS.manage, { organizerToken }));
+  } catch (error) {
+    return formFailure(error, eventFields);
+  }
 }

@@ -48,6 +48,14 @@ describe("call", () => {
     expect(error).toMatchObject({ status: 404, problem });
   });
 
+  it("type を省略した締切の応答からも失敗理由を読み取る", async () => {
+    const closed = { status: 409, title: "Conflict", code: "event-closed" };
+    const error = await getThing(clientReturning(() => Response.json(closed, { status: 409 }))).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toMatchObject({ status: 409, problem: closed });
+  });
+
   it("ProblemDetail でない失敗（API の手前の 502 など）も、状態コードを持つ ApiError にする", async () => {
     const failing = clientReturning(() => new Response("<html>Bad Gateway</html>", { status: 502 }));
     const error = await getThing(failing).catch((e: unknown) => e);

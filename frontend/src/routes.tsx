@@ -1,7 +1,7 @@
 import type { RouteObject } from "react-router";
 import { createEntryAction, entryLoader, withdrawAction } from "./entries.ts";
 import ErrorPage from "./ErrorPage.tsx";
-import { createEventAction, eventLoader } from "./events.ts";
+import { createEventAction, eventLoader, manageAction, manageLoader } from "./events.ts";
 import Layout, { FirstLoad } from "./Layout.tsx";
 import CreateEventPage from "./pages/CreateEventPage.tsx";
 import EntryPage from "./pages/EntryPage.tsx";
@@ -17,7 +17,7 @@ export const routes: RouteObject[] = [
     children: [
       { path: PATHS.createEvent, Component: CreateEventPage, action: createEventAction },
       { path: PATHS.event, Component: EventPage, loader: eventLoader, action: createEntryAction },
-      { path: PATHS.manage, Component: ManagePage },
+      { path: PATHS.manage, Component: ManagePage, loader: manageLoader, action: manageAction },
       { path: PATHS.entry, Component: EntryPage, loader: entryLoader, action: withdrawAction },
     ],
   },

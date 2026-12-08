@@ -36,9 +36,11 @@ class EventController {
                     @Content(
                             mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
                             schema = @Schema(implementation = ProblemDetail.class)))
-    ResponseEntity<Event> createEvent(@Valid @RequestBody NewEvent draft) {
-        Event event = store.create(draft);
-        return ResponseEntity.created(URI.create("/api/events/" + event.id())).body(event);
+    ResponseEntity<CreatedEvent> createEvent(@Valid @RequestBody NewEvent draft) {
+        CreatedEvent created = store.create(draft);
+        return ResponseEntity.created(
+                        URI.create("/api/events/" + created.event().id()))
+                .body(created);
     }
 
     @GetMapping("/{eventId}")

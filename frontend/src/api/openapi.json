@@ -164,7 +164,7 @@
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/Event"
+                  "$ref" : "#/components/schemas/CreatedEvent"
                 }
               }
             },
@@ -428,10 +428,195 @@
         },
         "tags" : [ "entry-controller" ]
       }
+    },
+    "/api/manage/{organizerToken}" : {
+      "get" : {
+        "operationId" : "getManagedEvent",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "organizerToken",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Event"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "Not Found"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "Internal Server Error"
+          }
+        },
+        "tags" : [ "manage-event-controller" ]
+      },
+      "put" : {
+        "operationId" : "editEvent",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "organizerToken",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/EventDetails"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Event"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "Bad Request"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "Not Found"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "Internal Server Error"
+          }
+        },
+        "tags" : [ "manage-event-controller" ]
+      }
+    },
+    "/api/manage/{organizerToken}/closure" : {
+      "put" : {
+        "operationId" : "closeEvent",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "organizerToken",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Event"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "Not Found"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "Internal Server Error"
+          }
+        },
+        "tags" : [ "manage-event-controller" ]
+      }
     }
   },
   "components" : {
     "schemas" : {
+      "CreatedEvent" : {
+        "type" : "object",
+        "properties" : {
+          "capacity" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "closed" : {
+            "type" : "boolean"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "organizerToken" : {
+            "type" : "string"
+          },
+          "place" : {
+            "type" : "string"
+          },
+          "startsAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "title" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "capacity", "closed", "id", "organizerToken", "place", "startsAt", "title" ]
+      },
       "Entry" : {
         "type" : "object",
         "properties" : {
@@ -474,6 +659,9 @@
             "type" : "integer",
             "format" : "int32"
           },
+          "closed" : {
+            "type" : "boolean"
+          },
           "id" : {
             "type" : "string"
           },
@@ -488,7 +676,37 @@
             "type" : "string"
           }
         },
-        "required" : [ "capacity", "id", "place", "startsAt", "title" ]
+        "required" : [ "capacity", "closed", "id", "place", "startsAt", "title" ]
+      },
+      "EventDetails" : {
+        "type" : "object",
+        "properties" : {
+          "capacity" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 999,
+            "minimum" : 1
+          },
+          "place" : {
+            "type" : "string",
+            "description" : "前後の空白を除いた文字列",
+            "maxLength" : 100,
+            "minLength" : 1,
+            "pattern" : "^[^\\u0000]{1,100}$"
+          },
+          "startsAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "title" : {
+            "type" : "string",
+            "description" : "前後の空白を除いた文字列",
+            "maxLength" : 100,
+            "minLength" : 1,
+            "pattern" : "^[^\\u0000]{1,100}$"
+          }
+        },
+        "required" : [ "capacity", "place", "startsAt", "title" ]
       },
       "NewEntry" : {
         "type" : "object",
@@ -563,7 +781,7 @@
             "format" : "uri"
           }
         },
-        "required" : [ "status", "title", "type" ]
+        "required" : [ "status", "title" ]
       },
       "Roster" : {
         "type" : "object",

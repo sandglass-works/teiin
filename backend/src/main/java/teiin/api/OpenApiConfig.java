@@ -33,8 +33,8 @@ class OpenApiConfig {
      * エラーの形（ProblemDetail）は、それを返す操作の有無に関わらず型として出す。画面のエラーの扱いが参照する。
      *
      * <p>Java の型から読んだままだと実際の JSON と食い違うので直す。拡張の項目（{@code getProperties()}）は
-     * {@code properties} の下ではなく最上位に並び、{@code type}・{@code title}・{@code status} は必ず入る
-     * （{@code type} は既定で {@code about:blank}、{@code title} は既定で状態コードの名前）。
+     * {@code properties} の下ではなく最上位に並び、{@code title}・{@code status} は必ず入る
+     * （{@code type} は既定値 {@code about:blank} のときは省略されることがある、{@code title} は既定で状態コードの名前）。
      */
     @Bean
     OpenApiCustomizer problemDetailSchema() {
@@ -45,7 +45,7 @@ class OpenApiConfig {
                 throw new IllegalStateException("ProblemDetail の型を読めない");
             }
             problem.getProperties().remove("properties");
-            problem.setRequired(List.of("type", "title", "status"));
+            problem.setRequired(List.of("title", "status"));
             problem.setAdditionalProperties(true);
             openApi.getComponents().addSchemas(PROBLEM_DETAIL, problem);
         };

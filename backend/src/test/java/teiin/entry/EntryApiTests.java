@@ -458,6 +458,50 @@ class EntryApiTests {
         assertThat(roster(eventId)).isEqualTo(new Roster(List.of("あおい"), List.of("ぶんた")));
     }
 
+    @Test
+    void 締切の確定を待つ申込は受けず_締切前に受け付けた申込の再送は同じリンクを返す() throws Exception {
+        String id = event(1);
+        var accepted = Map.of("requestId", UUID.randomUUID(), "name", "あおい");
+        var first = json(post(id, accepted));
+        String organizerToken = jdbc.sql("SELECT organizer_token FROM event WHERE id = :id")
+                .param("id", id)
+                .query(String.class)
+                .single();
+        var pool = Executors.newVirtualThreadPerTaskExecutor();
+        try {
+            Future<MvcTestResult> attempt = tx.execute(status -> {
+                assertThat(mvc.put().uri("/api/manage/{t}/closure", organizerToken))
+                        .hasStatusOk();
+                int blocker = connectionPid();
+                var waiting = new CompletableFuture<Integer>();
+                var pending = pool.submit(() -> tx.execute(other -> {
+                    waiting.complete(connectionPid());
+                    jdbc.sql("SET LOCAL lock_timeout = '15s'").update();
+                    return post(id, Map.of("requestId", UUID.randomUUID(), "name", "ぶんた"));
+                }));
+                int waiter = waiting.orTimeout(10, TimeUnit.SECONDS).join();
+                await().atMost(Duration.ofSeconds(10))
+                        .until(() -> jdbc.sql("SELECT :blocker = ANY(pg_blocking_pids(:waiter))")
+                                .param("blocker", blocker)
+                                .param("waiter", waiter)
+                                .query(Boolean.class)
+                                .single());
+                return pending;
+            });
+            assertThat(attempt.get(10, TimeUnit.SECONDS))
+                    .hasStatus(HttpStatus.CONFLICT)
+                    .bodyJson()
+                    .extractingPath("$.code")
+                    .isEqualTo("event-closed");
+        } finally {
+            stop(pool);
+        }
+        var retry = post(id, accepted);
+        assertThat(retry).hasStatus(HttpStatus.CREATED);
+        assertThat(json(retry)).isEqualTo(first);
+        assertThat(rows(id)).isOne();
+    }
+
     int connectionPid() {
         return jdbc.sql("SELECT pg_backend_pid()").query(Integer.class).single();
     }

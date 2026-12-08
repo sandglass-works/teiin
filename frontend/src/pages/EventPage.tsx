@@ -99,7 +99,8 @@ export default function EventPage() {
             style={{ width: `${(confirmed / event.capacity) * 100}%` }}
           />
         </div>
-        <EntryAccess key={event.id} eventId={event.id} full={full} />
+        {event.closed && <p className="font-bold text-slate-700">締切済み</p>}
+        <EntryAccess key={event.id} eventId={event.id} full={full} closed={event.closed} />
         <RefreshEntries {...update} />
       </section>
 
@@ -178,7 +179,7 @@ function Names({
   );
 }
 
-function EntryAccess({ eventId, full }: { eventId: string; full: boolean }) {
+function EntryAccess({ eventId, full, closed }: { eventId: string; full: boolean; closed: boolean }) {
   const [mine, setMine] = useState(() => savedEntries(eventId));
   const [adding, setAdding] = useState(false);
   useEffect(() => {
@@ -186,7 +187,7 @@ function EntryAccess({ eventId, full }: { eventId: string; full: boolean }) {
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
   }, [eventId]);
-  if (mine.length === 0) return <EntryForm full={full} />;
+  if (mine.length === 0) return closed ? null : <EntryForm full={full} />;
   return (
     <section aria-label="この端末の申込" className="grid gap-2">
       {mine.map(({ token, name }, i) => (
@@ -202,10 +203,12 @@ function EntryAccess({ eventId, full }: { eventId: string; full: boolean }) {
           <ChevronIcon className="size-4 shrink-0" />
         </Link>
       ))}
-      <Button tone="quiet" aria-expanded={adding} onClick={() => setAdding(!adding)} className="underline">
-        {adding ? "追加をやめる" : "別の参加者を申し込む"}
-      </Button>
-      {adding && <EntryForm full={full} />}
+      {!closed && (
+        <Button tone="quiet" aria-expanded={adding} onClick={() => setAdding(!adding)} className="underline">
+          {adding ? "追加をやめる" : "別の参加者を申し込む"}
+        </Button>
+      )}
+      {!closed && adding && <EntryForm full={full} />}
     </section>
   );
 }
@@ -216,7 +219,7 @@ function EntryForm({ full }: { full: boolean }) {
   const [requestId] = useState(newRequestId);
   const result = useActionData<typeof createEntryAction>();
   const busy = useNavigation().state !== "idle";
-  const failure = result !== undefined && "failure" in result ? result.failure : undefined;
+  const failure = result && "failure" in result ? result.failure : undefined;
 
   return (
     <Form method="post" className="flex flex-col gap-3">
