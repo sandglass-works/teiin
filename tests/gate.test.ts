@@ -12,6 +12,7 @@ const STEPS = [
   "web:test",
   "web:build",
   "api:check",
+  "e2e",
   "typecheck",
   "lint",
   "test",

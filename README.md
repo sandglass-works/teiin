@@ -47,6 +47,8 @@ pnpm api:types  # API を変えたら、画面の型（OpenAPI から作る）�
 pnpm e2e        # 画面を通しで確かめる（Playwright。dev サーバーが無ければ立てる）
 ```
 
+開発 API は既定で `127.0.0.1` だけで待ち受ける。別のインターフェースが必要なときは `SERVER_ADDRESS` を指定して `pnpm dev` を起動する。
+
 並行して作業するときは、タスクごとに worktree を作る（`pnpm wt:new 12-some-task`）。
 ポートと database は worktree ごとに割り当てられる（[docs/worktree.md](docs/worktree.md)）。
 

@@ -165,6 +165,50 @@ class EntryApiTests {
     }
 
     @Test
+    void 本人用の応答はエラーを含めて保存禁止で_共有する参加表には適用しない() {
+        String id = event(1);
+        var created = post(id, Map.of("requestId", UUID.randomUUID(), "name", "あおい"));
+        String token = json(created).get("token").asString();
+        for (var result : List.of(
+                created,
+                mvc.get().uri("/api/entries/{token}", token).exchange(),
+                mvc.put().uri("/api/entries/{token}/withdrawal", token).exchange(),
+                mvc.get().uri("/api/entries/absent").exchange(),
+                mvc.put().uri("/api/entries/absent/withdrawal").exchange(),
+                post(id, Map.of()))) {
+            assertThat(result.getResponse().getHeader("Cache-Control")).isEqualTo("no-store");
+        }
+        var unacceptable = mvc.get()
+                .uri("/api/entries/{token}", token)
+                .accept(MediaType.TEXT_PLAIN)
+                .exchange();
+        assertThat(unacceptable).hasStatus(HttpStatus.NOT_ACCEPTABLE);
+        assertThat(unacceptable.getResponse().getHeader("Cache-Control")).isEqualTo("no-store");
+        var shared = mvc.get().uri("/api/events/{id}/entries", id).exchange();
+        assertThat(shared.getResponse().getHeader("Cache-Control")).isNotEqualTo("no-store");
+    }
+
+    @Test
+    void 本人用画面が旧形式の申込と同じ状態と募集を一度の取得で受け取る() {
+        String id = event(1);
+        String token = enter(id, "あおい").get("token").asString();
+        var view = mvc.get().uri("/api/entries/{token}/view", token).exchange();
+        assertThat(view.getResponse().getHeader("Cache-Control")).isEqualTo("no-store");
+        assertThat(view).hasStatusOk();
+        assertThat(json(view).get("entry")).isEqualTo(mine(token));
+        assertThat(json(view).get("event"))
+                .isEqualTo(json(mvc.get().uri("/api/events/{id}", id).exchange()));
+    }
+
+    @Test
+    void 表示名が空白だけのときは入力値を返さず修正する欄を示す() {
+        String id = event(1);
+        var invalid = post(id, Map.of("requestId", UUID.randomUUID(), "name", "　"));
+        assertThat(invalid).hasStatus(HttpStatus.BAD_REQUEST);
+        assertThat(invalid).bodyJson().extractingPath("$.fields").isEqualTo(List.of("name"));
+    }
+
+    @Test
     void 同じ表示名でも別の申込として受ける() {
         String eventId = event(8);
         enter(eventId, "あおい");

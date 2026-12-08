@@ -54,6 +54,52 @@
         "tags" : [ "entry-controller" ]
       }
     },
+    "/api/entries/{entryToken}/view" : {
+      "get" : {
+        "operationId" : "getEntryView",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "entryToken",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EntryView"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "Not Found"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description" : "Internal Server Error"
+          }
+        },
+        "tags" : [ "entry-controller" ]
+      }
+    },
     "/api/entries/{entryToken}/withdrawal" : {
       "put" : {
         "operationId" : "withdraw",
@@ -339,6 +385,18 @@
           }
         },
         "required" : [ "eventId", "name", "status", "token", "waitingNumber" ]
+      },
+      "EntryView" : {
+        "type" : "object",
+        "properties" : {
+          "entry" : {
+            "$ref" : "#/components/schemas/Entry"
+          },
+          "event" : {
+            "$ref" : "#/components/schemas/Event"
+          }
+        },
+        "required" : [ "entry", "event" ]
       },
       "Event" : {
         "type" : "object",

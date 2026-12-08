@@ -1,39 +1,43 @@
 import { defineConfig } from "@playwright/test";
 import { loadEnv } from "vite";
+import { mobile } from "./e2e/mobile.ts";
 
-/**
- * 画面を通しで確かめる E2E（`pnpm e2e`）。手元の dev サーバー（画面・API・db）に当てる。
- * 動いていなければ `pnpm dev` で立て、終われば止める。動いていればそれを使う（止めない）。
- * ポートはこの作業場所の .env から読む（worktree ごとに違う）。
- */
-const env = loadEnv("development", "..", "");
-const baseURL = `http://localhost:${env["WEB_PORT"] ?? 5173}`;
+const isolated = process.env["TEIIN_E2E_ISOLATED"] === "1";
+const webPort = isolated ? "15173" : (loadEnv("development", "..", "")["WEB_PORT"] ?? "5173");
+const baseURL = `http://${isolated ? "127.0.0.1" : "localhost"}:${webPort}`;
+const serverOptions = {
+  timeout: 180_000,
+  gracefulShutdown: { signal: "SIGTERM" as const, timeout: 10_000 },
+};
 
 export default defineConfig({
   testDir: "e2e",
   forbidOnly: Boolean(process.env["CI"]),
   reporter: "list",
-  use: {
-    baseURL,
-    browserName: "chromium",
-    // スマホの幅で先に作る（.claude/rules/frontend.md）。
-    viewport: { width: 390, height: 844 },
-    isMobile: true,
-    hasTouch: true,
-    locale: "ja-JP",
-    timezoneId: "Asia/Tokyo",
-  },
-  webServer: {
-    command: "pnpm dev",
-    cwd: "..",
-    // 画面を通して API まで届いたら立ち上がったとみなす（画面だけ先に立っても待つ）。
-    url: `${baseURL}/api/openapi.json`,
-    reuseExistingServer: true,
-    // 初回は API のビルドが走る。
-    timeout: 180_000,
-    // dev.sh が API と画面を片づけてから抜けられるよう、いきなり殺さない。
-    gracefulShutdown: { signal: "SIGTERM", timeout: 10_000 },
-    stdout: "ignore",
-    stderr: "pipe",
-  },
+  use: { baseURL, browserName: "chromium", ...mobile },
+  webServer: isolated
+    ? [
+        {
+          ...serverOptions,
+          command: "bash scripts/gradle.sh bootTestRun --no-daemon --console=plain",
+          cwd: "..",
+          env: { SERVER_ADDRESS: "127.0.0.1", SERVER_PORT: "18080" },
+          url: "http://127.0.0.1:18080/actuator/health",
+          reuseExistingServer: false,
+        },
+        {
+          ...serverOptions,
+          command: "pnpm exec vite --host 127.0.0.1 --mode e2e",
+          env: { WEB_PORT: webPort, SERVER_ADDRESS: "127.0.0.1", SERVER_PORT: "18080" },
+          url: `${baseURL}/api/openapi.json`,
+          reuseExistingServer: false,
+        },
+      ]
+    : {
+        ...serverOptions,
+        command: "pnpm dev",
+        cwd: "..",
+        url: `${baseURL}/api/openapi.json`,
+        reuseExistingServer: true,
+      },
 });

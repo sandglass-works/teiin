@@ -2,11 +2,13 @@ package teiin.entry;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import teiin.RandomLinkValue;
+import teiin.event.Event;
 
 /**
  * 申込の読み書き（表 {@code entry}）。
@@ -60,13 +62,18 @@ class EntryStore {
 
     /** 取り消しリンクの値から、申込と今の状態を引く。 */
     Optional<Entry> find(String token) {
+        return findView(token).map(EntryView::entry);
+    }
+
+    Optional<EntryView> findView(String token) {
         return jdbc.sql("""
-                        SELECT e.token, e.event_id, e.name, e.withdrawn_at IS NOT NULL AS withdrawn, ev.capacity,
+                        SELECT e.token, e.event_id, e.name, e.withdrawn_at IS NOT NULL AS withdrawn,
+                               ev.capacity, ev.title, ev.place, ev.starts_at,
                                (SELECT count(*) FROM entry a
                                  WHERE a.event_id = e.event_id AND a.withdrawn_at IS NULL AND a.seq <= e.seq) AS rank
                           FROM entry e JOIN event ev ON ev.id = e.event_id
                          WHERE e.token = :token
-                        """).param("token", token).query(EntryStore::toEntry).optional();
+                        """).param("token", token).query(EntryStore::toView).optional();
     }
 
     /**
@@ -99,7 +106,7 @@ class EntryStore {
                 List.copyOf(names.subList(0, confirmed)), List.copyOf(names.subList(confirmed, names.size()))));
     }
 
-    private static Entry toEntry(ResultSet rs, int rowNum) throws SQLException {
+    private static EntryView toView(ResultSet rs, int rowNum) throws SQLException {
         int rank = rs.getInt("rank");
         int capacity = rs.getInt("capacity");
         EntryStatus status;
@@ -111,6 +118,14 @@ class EntryStore {
             status = EntryStatus.WAITLISTED;
         }
         int waitingNumber = status == EntryStatus.WAITLISTED ? rank - capacity : 0;
-        return new Entry(rs.getString("token"), rs.getString("event_id"), rs.getString("name"), status, waitingNumber);
+        String eventId = rs.getString("event_id");
+        var entry = new Entry(rs.getString("token"), eventId, rs.getString("name"), status, waitingNumber);
+        var event = new Event(
+                eventId,
+                rs.getString("title"),
+                rs.getObject("starts_at", OffsetDateTime.class).toInstant(),
+                rs.getString("place"),
+                capacity);
+        return new EntryView(entry, event);
     }
 }

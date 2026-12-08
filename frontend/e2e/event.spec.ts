@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { mobile } from "./mobile.ts";
 
 test("幹事が募集を作ると参加表へ移り、そのリンクを別の人が開いても同じ参加表が見える", async ({ page, browser }) => {
   await page.goto("/");
@@ -30,7 +31,7 @@ test("幹事が募集を作ると参加表へ移り、そのリンクを別の�
   await expect(page).not.toHaveURL(/\/$/);
 
   // リンクを受け取った人（別のブラウザ）が開く。
-  const other = await browser.newContext({ locale: "ja-JP", timezoneId: "Asia/Tokyo" });
+  const other = await browser.newContext(mobile);
   const otherPage = await other.newPage();
   await otherPage.goto(link);
   await expect(otherPage.getByRole("heading", { level: 1 })).toHaveText("フットサル");

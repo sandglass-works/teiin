@@ -21,7 +21,7 @@ export function localPathOffenders(files: readonly { rel: string; text: string }
   return files.flatMap(({ rel, text }) =>
     [LOCAL_ABS_PATH, HOME_FOLDER].flatMap((re) => {
       const found = re.exec(text);
-      return found ? [`${rel}:${lineOf(text, found.index)}（${found[0]}）`] : [];
+      return found ? [`${rel}:${lineOf(text, found.index)}（手元のパス）`] : [];
     }),
   );
 }
@@ -33,10 +33,8 @@ describe("手元の絶対パスとフォルダ構成をコミットしない", (
 
   it("走査が空振りしていない", () => {
     expect(files.length).toBeGreaterThan(50);
-    expect(localPathOffenders([{ rel: "a.md", text: "x\n/Users/someone/dev/app" }])).toEqual([
-      "a.md:2（/Users/someone）",
-    ]);
-    expect(localPathOffenders([{ rel: "a.md", text: "x\n`~/work/app` に置く" }])).toEqual(["a.md:2（~/work）"]);
+    expect(localPathOffenders([{ rel: "a.md", text: "x\n/Users/someone/dev/app" }])).toEqual(["a.md:2（手元のパス）"]);
+    expect(localPathOffenders([{ rel: "a.md", text: "x\n`~/work/app` に置く" }])).toEqual(["a.md:2（手元のパス）"]);
     for (const sample of ["/home/someone/work", "C:\\Users\\someone", "~/dev/app", "~/Projects", "cd ~/src2/app"]) {
       expect(one(sample), sample).toHaveLength(1);
     }

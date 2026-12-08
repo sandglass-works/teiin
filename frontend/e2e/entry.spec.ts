@@ -1,8 +1,10 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { mobile } from "./mobile.ts";
 
 /** 定員 1 人の募集を作り、参加表のリンクを返す。 */
 async function createEvent(page: Page): Promise<string> {
   await page.goto("/");
+  await expect(page.getByRole("heading", { name: "募集を作る" })).toBeFocused();
   await page.getByLabel("題").fill("フットサル");
   await page.getByLabel("日時").fill("2026-12-05T14:00");
   await page.getByLabel("場所").fill("市民体育館");
@@ -14,7 +16,7 @@ async function createEvent(page: Page): Promise<string> {
 
 /** 別の参加者（別のブラウザ）として参加表を開く。 */
 async function participant(browser: Browser, link: string): Promise<Page> {
-  const context = await browser.newContext({ locale: "ja-JP", timezoneId: "Asia/Tokyo" });
+  const context = await browser.newContext(mobile);
   const page = await context.newPage();
   await page.goto(link);
   return page;
@@ -40,10 +42,18 @@ test("定員を超えた申込はキャンセル待ちになり、参加確定�
   await second.getByRole("button", { name: "キャンセル待ち" }).click();
   await expect(second.getByRole("heading", { level: 1 })).toHaveText("キャンセル待ち1番目");
 
+  const third = await participant(browser, link);
+  await third.getByLabel("表示名").fill("ちなつ");
+  await third.getByRole("button", { name: "キャンセル待ち" }).click();
+  await expect(third.getByRole("heading", { level: 1 })).toHaveText("キャンセル待ち2番目");
+
   // 参加表には、参加確定とキャンセル待ちが申込順に並ぶ。
-  await page.reload();
+  await page.getByRole("button", { name: "最新に更新" }).click();
   await expect(page.getByRole("list", { name: "参加確定" }).getByRole("listitem")).toHaveText(["1あおい"]);
-  await expect(page.getByRole("list", { name: "キャンセル待ち" }).getByRole("listitem")).toHaveText(["1ぶんた"]);
+  await expect(page.getByRole("list", { name: "キャンセル待ち" }).getByRole("listitem")).toHaveText([
+    "1ぶんた",
+    "2ちなつ",
+  ]);
 
   // 1 人目が参加表へ戻ると、自分の申込への入口がある。そこから辞退する（確かめてから送る）。
   await first.keyboard.press("Tab");
@@ -53,8 +63,6 @@ test("定員を超えた申込はキャンセル待ちになり、参加確定�
   for (const control of [
     first.getByRole("textbox", { name: "募集リンク" }),
     first.getByRole("button", { name: "募集リンクをコピー" }),
-    first.getByRole("textbox", { name: "表示名" }),
-    first.getByRole("button", { name: "キャンセル待ち" }),
     first.getByRole("link", { name: "自分の申込" }),
   ]) {
     await first.keyboard.press("Tab");
@@ -62,17 +70,32 @@ test("定員を超えた申込はキャンセル待ちになり、参加確定�
   }
   await first.keyboard.press("Enter");
   await expect(first.getByRole("heading", { name: "参加確定" })).toBeFocused();
-  await first.getByRole("button", { name: "辞退する" }).click();
-  await expect(first.getByText("辞退しますか？")).toBeVisible();
-  await first.getByRole("button", { name: "辞退する" }).click();
-  await expect(first.getByRole("heading", { level: 1 })).toHaveText("辞退しました");
+  const withdraw = first.getByRole("button", { name: "辞退する" });
+  await withdraw.press("Enter");
+  await expect(first.getByRole("form", { name: "辞退しますか？" })).toBeVisible();
+  const cancel = first.getByRole("button", { name: "やめる" });
+  await expect(cancel).toBeFocused();
+  await first.keyboard.press("Enter");
+  await expect(withdraw).toBeFocused();
+  await first.keyboard.press("Enter");
+  await expect(cancel).toBeFocused();
+  await first.keyboard.press("Tab");
+  await expect(withdraw).toBeFocused();
+  await first.keyboard.press("Enter");
+  await expect(first.getByRole("heading", { name: "辞退しました" })).toBeFocused();
 
-  // 2 人目は何もしなくても参加確定に繰り上がる。
-  await second.reload();
+  await third.getByRole("button", { name: "最新に更新" }).click();
+  await expect(third.getByRole("heading", { level: 1 })).toHaveText("キャンセル待ち1番目");
+  await second.getByRole("button", { name: "最新に更新" }).click();
   await expect(second.getByRole("heading", { level: 1 })).toHaveText("参加確定");
-  await page.reload();
+  await page.getByRole("button", { name: "最新に更新" }).click();
   await expect(page.getByRole("list", { name: "参加確定" }).getByRole("listitem")).toHaveText(["1ぶんた"]);
-  await expect(page.getByRole("list", { name: "キャンセル待ち" })).toHaveCount(0);
+  await second.getByRole("button", { name: "辞退する" }).click();
+  await second.getByRole("button", { name: "辞退する" }).click();
+  await expect(second.getByRole("heading", { name: "辞退しました" })).toBeVisible();
+  await third.getByRole("button", { name: "最新に更新" }).click();
+  await expect(third.getByRole("heading", { level: 1 })).toHaveText("参加確定");
+  await third.context().close();
 
   await first.context().close();
   await second.context().close();
@@ -104,4 +127,48 @@ test("申込に失敗しても参加表に残り、表示名を続けて入力�
   await expect(name).toHaveValue("あおい2");
   await expect(key).toHaveValue(initialKey);
   expect(reads).toBe(0);
+});
+
+test("同じ端末で追加した二人のリンクを保ち、辞退した一人だけを参加表の入口から外す", async ({ page }) => {
+  const link = await createEvent(page);
+  await page.getByLabel("表示名").fill("あおい");
+  await page.getByRole("button", { name: "申し込む" }).dblclick();
+  await expect(page.getByRole("heading", { name: "参加確定" })).toBeVisible();
+  const first = page.url();
+  await page.goto(link);
+  await page.reload();
+  await expect(page.getByLabel("表示名")).toHaveCount(0);
+  await page.getByRole("button", { name: "別の参加者を申し込む" }).click();
+  await page.getByLabel("表示名").fill("ちなつ");
+  await page.getByRole("button", { name: "キャンセル待ち" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("キャンセル待ち1番目");
+  const second = page.url();
+  await page.goto(link);
+  const saved = page.getByRole("region", { name: "この端末の申込" });
+  await expect(saved.getByRole("link")).toHaveCount(2);
+  await saved.getByRole("link", { name: /あおい/ }).click();
+  await expect(page).toHaveURL(first);
+  await page.getByRole("button", { name: "辞退する" }).click();
+  await page.getByRole("button", { name: "辞退する" }).click();
+  await expect(page.getByRole("heading", { name: "辞退しました" })).toBeVisible();
+  await page.goto(link);
+  await expect(saved.getByRole("link")).toHaveCount(1);
+  await saved.getByRole("link").click();
+  await expect(page).toHaveURL(second);
+  await expect(page.getByRole("heading", { name: "参加確定" })).toBeVisible();
+});
+
+test("タブ復帰時の更新に失敗しても、参加表で入力と焦点を保持して再試行できる", async ({ page }) => {
+  await createEvent(page);
+  const input = page.getByLabel("表示名");
+  await input.fill("入力例");
+  await page.route("**/api/events/**", (route) => route.abort("internetdisconnected"));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.getByRole("alert")).toHaveText("つながりません");
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("入力例");
+  await page.unrouteAll();
+  await page.getByRole("button", { name: "最新に更新" }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(input).toHaveValue("入力例");
 });
