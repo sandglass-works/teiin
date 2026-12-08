@@ -5,7 +5,7 @@
 #   1. `pnpm install --frozen-lockfile`（Node は package.json の devEngines.runtime で入る。husky が git のフックを用意する）
 #   2. git のフック（commit 前の lint-staged）がこの worktree で動くことを確かめる
 #   3. .env（env-init.sh。空いている画面と API のポートと、この worktree 専用の database）
-#   4. database: DB コンテナが動いていれば、この worktree の database を空で作る（表は API の起動時に Flyway が作る）
+#   4. database: DB コンテナが動いていれば、この worktree の database を空で作る（表は API 起動前に Flyway が作る）
 #
 # create.sh から呼ぶ。フックが走らなかった worktree（手で git worktree add した）でも、これを1回流せば同じ状態になる。
 # **stdout には何も出さない**（WorktreeCreate フックは stdout を worktree のパスとして読む）。経過はすべて stderr へ。

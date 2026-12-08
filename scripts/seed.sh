@@ -3,7 +3,7 @@
 # この作業場所の database に、サンプルの募集を入れる。`pnpm db:seed`。
 #
 # 入れるのは scripts/seed/sample.sql（定員ちょうど・キャンセル待ちあり・辞退で繰り上がった後の3つ）。
-# 何度流しても同じ状態に戻る。表は API の起動時に Flyway が作るので、先に `pnpm dev` を一度立てておく。
+# 何度流しても同じ状態に戻る。表は起動前に Flyway が作るので、先に `pnpm dev` を一度立てておく。
 # 一式（`docker compose --profile app up --build`）では compose の seed が同じ SQL を流すので、これは要らない。
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -19,16 +19,15 @@ if [ ! -f .env ]; then
   fi
   exit 1
 fi
-set -a
 # shellcheck disable=SC1091
 . ./.env
-set +a
 : "${SPRING_DATASOURCE_URL:?db:seed: .env に SPRING_DATASOURCE_URL が無い}"
 db=${SPRING_DATASOURCE_URL##*/}
 db=${db%%\?*}
 
+seed_role=$(wt_db_role "$db" migrate)
 seed_psql() {
-  docker exec -i "$WT_DB_CONTAINER" psql -v ON_ERROR_STOP=1 -X -q -t -A -U "$WT_DB_USER" -d "$db" "$@"
+  docker exec -i "$WT_DB_CONTAINER" psql -v ON_ERROR_STOP=1 -X -q -t -A -U "$seed_role" -d "$db" "$@"
 }
 
 if ! wt_db_ready || ! wt_db_exists "$db" ||

@@ -178,7 +178,7 @@ describe("worktree の .env（env-init.sh）", () => {
   const init = (wt: string) => inDir(wt, "bash", [ENV_INIT, "--root", wt]);
 
   it(
-    "本体の .env を写し、待受ポートと DB の接続先だけをこの worktree のものに差し替える。値は出力しない",
+    "本体の設定から接続資格情報を除き、専用の接続先と待受ポートを用意する",
     ({ repo: { main, wt } }) => {
       writeMainEnv(main);
       const r = init(wt);
@@ -188,6 +188,12 @@ describe("worktree の .env（env-init.sh）", () => {
         /^jdbc:postgresql:\/\/localhost:5432\/wt_1_trial_[0-9a-f]{24}$/,
       );
       expect(env).not.toContain("localhost:5432/teiin");
+      expect(env).not.toMatch(/^SPRING_DATASOURCE_(USERNAME|PASSWORD)=/m);
+      for (const key of ["WT_APP_PASSWORD", "WT_MIGRATE_PASSWORD"]) {
+        const value = valueOf(env, key) ?? "";
+        expect(value).toMatch(/^[0-9a-f]{64}$/);
+        expect(r.stdout + r.stderr).not.toContain(value);
+      }
       expect(env).not.toMatch(/^WEB_PORT=5173$/m);
       expect(env).not.toMatch(/^SERVER_PORT=8080$/m);
       expect(valueOf(env, "SOME_API_KEY")).toBe(SECRET_VALUE);
@@ -204,13 +210,17 @@ describe("worktree の .env（env-init.sh）", () => {
   );
 
   it(
-    "2本目の worktree は、1本目とポートが重ならない",
+    "2本目の worktree は、1本目とポート・接続資格情報が重ならない",
     ({ repo: { main, wt } }) => {
       writeMainEnv(main);
       const second = addWorktree(main, "2-other", "feat/2-other");
       expect(init(wt).status).toBe(0);
       expect(init(second).status).toBe(0);
       const [a, b] = [envOf(wt), envOf(second)];
+      expect(
+        new Set([a, b].flatMap((env) => ["WT_APP_PASSWORD", "WT_MIGRATE_PASSWORD"].map((key) => valueOf(env, key))))
+          .size,
+      ).toBe(4);
       expect(valueOf(a, "WEB_PORT")).not.toBe(valueOf(b, "WEB_PORT"));
       expect(valueOf(a, "SERVER_PORT")).not.toBe(valueOf(b, "SERVER_PORT"));
       expect(valueOf(b, "SPRING_DATASOURCE_URL")).toMatch(/\/wt_2_other_[0-9a-f]{24}$/);
@@ -431,6 +441,10 @@ describe("片づけ（remove.sh）", () => {
 const fs = require("node:fs");
 const path = require("node:path");
 const sql = process.argv.at(-1);
+if (sql.startsWith("DROP ROLE IF EXISTS ")) {
+  fs.appendFileSync(path.join(process.env.FIXTURE_DATABASES, "removed-roles"), sql + "\\n");
+  process.exit(0);
+}
 const name = sql.match(/wt_[a-z0-9_]+/)?.[0];
 if (!name) process.exit(2);
 const file = path.join(process.env.FIXTURE_DATABASES, name);
@@ -457,10 +471,16 @@ else process.exit(3);
       const secondOwner = readFileSync(secondDB, "utf8");
       expect(inDir(main, "bash", [REMOVE, wt], extra).status).toBe(0);
       expect(existsSync(firstDB)).toBe(false);
+      const removedRoles = join(dir, "removed-roles");
+      const dbName = firstDB.slice(dir.length + 1);
+      expect(readFileSync(removedRoles, "utf8").trim()).toBe(
+        `DROP ROLE IF EXISTS ${lib("wt_db_role", dbName, "app")}, ${lib("wt_db_role", dbName, "migrate")}`,
+      );
       expect(readFileSync(secondDB, "utf8")).toBe(secondOwner);
       writeFileSync(secondDB, "別の所有者");
       expect(inDir(main, "bash", [REMOVE, second], extra).status).toBe(0);
       expect(readFileSync(secondDB, "utf8")).toBe("別の所有者");
+      expect(readFileSync(removedRoles, "utf8").trim().split("\n")).toHaveLength(1);
 
       const legacy = addWorktree(main, "legacy", "fix/3-legacy");
       writeFileSync(join(legacy, ".env"), "SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/wt_legacy\n");

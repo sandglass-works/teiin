@@ -28,7 +28,7 @@
 | フレームワーク   | Spring Boot 4.2（Spring MVC）      | 公開時点の最新。仮想スレッドを有効にし、同期の書き方のまま待ちの多い処理をさばく。WebFlux は使わない（同時申込の正しさは DB で守るので、非同期にする利点が薄い）                                          |
 | ビルド           | Gradle 9（Kotlin DSL）＋ toolchain | Java の版を `build.gradle.kts` で決め、手元に無ければ Gradle が取ってくる（マシンの Java の版で結果が変わらない）。ビルドのキャッシュと configuration cache で、worktree を並べたときの再ビルドを軽くする |
 | DB アクセス      | `JdbcClient` ＋素の SQL            | 中心になる「申込順を一意に記録し、先頭 N 人を参加確定とみなす」は、ウィンドウ関数・一意索引・条件付き更新で書くのが素直。JPA は SQL を隠し、同時更新の正しさをコードから読み取りにくくする                |
-| マイグレーション | Flyway                             | SQL のファイルをそのまま積む。API の起動時に流れるので、worktree ごとの database も起動するだけで揃う                                                                                                     |
+| マイグレーション | Flyway                             | SQL のファイルをそのまま積む。専用ロールで API 起動前に流し、worktree ごとの database を揃える                                                                                                            |
 | DB               | PostgreSQL 19                      | 一意索引・部分索引・`timestamptz`・ウィンドウ関数がそろう。テスト（Testcontainers）と手元（compose）で同じ版を使う                                                                                        |
 | API の契約       | springdoc-openapi                  | コードから OpenAPI を出す（`/api/openapi.json`）。画面の型をここから作る（下の「画面と API のつなぎ方」）                                                                                                 |
 | エラーの形       | ProblemDetail（RFC 9457）          | Spring MVC が標準で持つ形。`ApiExceptionHandler` が、拾われなかった例外も含めてすべてこれで返す                                                                                                           |

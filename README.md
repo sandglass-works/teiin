@@ -52,6 +52,13 @@ pnpm e2e        # 画面を通しで確かめる（Playwright。dev サーバー
 並行して作業するときは、タスクごとに worktree を作る（`pnpm wt:new 12-some-task`）。
 ポートと database は worktree ごとに割り当てられる（[docs/worktree.md](docs/worktree.md)）。
 
+### 既存の PostgreSQL volume を使う
+
+開発中の API を `pnpm dev:stop` で止め、同じ作業場所で `pnpm dev` を起動する。Compose 一式は本体のクローンで `docker compose --profile app up --build` を実行する。
+どちらも最初に DB ロールを用意し、既存の募集・申込・Flyway の履歴表の所有権を移す。Flyway が残りのマイグレーションを適用してから API が起動する。旧 worktree の専用パスワードも `pnpm dev` が自動で用意する。
+
+本体の接続設定は `.env.example` にある。`TEIIN_DB_PASSWORD` は volume の初期化に使った `teiin` ロールのパスワードに合わせる。`TEIIN_MIGRATE_PASSWORD` は Flyway とサンプル投入用、`TEIIN_APP_PASSWORD` は API 用で、それぞれ別の値を使う。以前の `SPRING_DATASOURCE_USERNAME`・`SPRING_DATASOURCE_PASSWORD` は削除してよい。
+
 ## 構成
 
 - 画面: React 19・Vite・TypeScript・Tailwind CSS（`frontend/`）

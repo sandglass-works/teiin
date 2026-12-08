@@ -6,7 +6,7 @@ set -eu
 operation=$1
 shift
 case "$operation" in
-  wt_parse_name|wt_db_name|wt_slot_ports|wt_home|wt_find|wt_owns|wt_ensure_database)
+  wt_parse_name|wt_db_role|wt_db_name|wt_slot_ports|wt_home|wt_find|wt_owns|wt_ensure_database)
     "$operation" "$@" ;;
   read_name)
     parsed=$(wt_parse_name "$1")

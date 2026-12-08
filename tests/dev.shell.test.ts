@@ -16,10 +16,13 @@ it.each([
   try {
     mkdirSync(join(root, "scripts/worktree"), { recursive: true });
     mkdirSync(join(root, "frontend"));
+    mkdirSync(join(root, "scripts/db"));
+    writeFileSync(join(root, "scripts/db/prepare.sql"), "");
+    copyFileSync(join(REPO_ROOT, "scripts/db/up.sh"), join(root, "scripts/db/up.sh"));
     copyFileSync(join(REPO_ROOT, "scripts/dev.sh"), join(root, "scripts/dev.sh"));
     writeFileSync(
       join(root, "scripts/worktree/lib.sh"),
-      "wt_is_linked() { return 1; }\nwt_db_exists() { return 0; }\n",
+      "WT_DB_CONTAINER=db\nWT_DB_USER=teiin\nwt_main_root() { pwd; }\nwt_is_linked() { return 1; }\nwt_db_exists() { return 0; }\nwt_db_role() { echo teiin_$2; }\n",
     );
     writeFileSync(
       join(root, ".env"),
@@ -30,12 +33,29 @@ it.each([
       status === "wait"
         ? "#!/bin/sh\ntrap 'echo stopped; exit 0' TERM\nwhile :; do sleep 0.1; done\n"
         : `#!/bin/sh\nsleep 0.1\nexit ${status}\n`;
-    writeFileSync(join(root, "scripts/gradle.sh"), child(api));
+    writeFileSync(
+      join(root, "scripts/gradle.sh"),
+      `
+if [ "$SPRING_PROFILES_ACTIVE" = migrate ]; then
+  [ "$SPRING_DATASOURCE_USERNAME" = teiin_migrate ] && [ "$SPRING_DATASOURCE_PASSWORD" = fixture-migrate ]
+  exit $?
+fi
+[ "$SPRING_DATASOURCE_USERNAME" = teiin_app ] && [ "$SPRING_DATASOURCE_PASSWORD" = fixture-app ] || exit 90
+[ "$SPRING_FLYWAY_ENABLED" = false ] && [ -z "$TEIIN_MIGRATE_PASSWORD$TEIIN_DB_PASSWORD" ] || exit 91
+${child(api)}`,
+    );
     writeFileSync(join(root, "pnpm"), child(web), { mode: 0o755 });
     const result = spawnSync("bash", ["scripts/dev.sh"], {
       cwd: root,
       encoding: "utf8",
-      env: childEnv({ PATH: `${root}:/usr/bin:/bin` }),
+      env: childEnv({
+        PATH: `${root}:/usr/bin:/bin`,
+        TEIIN_DB_PASSWORD: "fixture-bootstrap",
+        TEIIN_MIGRATE_PASSWORD: "fixture-migrate",
+        TEIIN_APP_PASSWORD: "fixture-app",
+        SPRING_DATASOURCE_USERNAME: "legacy",
+        SPRING_DATASOURCE_PASSWORD: "legacy",
+      }),
       timeout: CHILD_TIMEOUT_MS,
     });
     expect(result.error).toBeUndefined();
