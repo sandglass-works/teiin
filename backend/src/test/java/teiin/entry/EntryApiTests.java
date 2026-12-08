@@ -1,0 +1,448 @@
+package teiin.entry;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
+import org.springframework.transaction.support.TransactionTemplate;
+import teiin.TestcontainersConfiguration;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+@Import(TestcontainersConfiguration.class)
+@SpringBootTest
+@AutoConfigureMockMvc
+class EntryApiTests {
+
+    static final JsonMapper JSON = JsonMapper.builder().build();
+
+    @Autowired
+    MockMvcTester mvc;
+
+    @Autowired
+    JdbcClient jdbc;
+
+    @Autowired
+    EntryStore store;
+
+    @Autowired
+    TransactionTemplate tx;
+
+    JsonNode json(MvcTestResult result) {
+        return JSON.readTree(result.getResponse().getContentAsByteArray());
+    }
+
+    /** 定員 {@code capacity} の募集を作り、その ID を返す。 */
+    String event(int capacity) {
+        var result = mvc.post()
+                .uri("/api/events")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JSON.writeValueAsString(Map.of(
+                        "requestId",
+                        UUID.randomUUID(),
+                        "title",
+                        "フットサル",
+                        "startsAt",
+                        "2026-12-05T05:00:00Z",
+                        "place",
+                        "市民体育館",
+                        "capacity",
+                        capacity)))
+                .exchange();
+        assertThat(result).hasStatus(HttpStatus.CREATED);
+        return json(result).get("id").asString();
+    }
+
+    MvcTestResult post(String eventId, Map<String, ?> body) {
+        return mvc.post()
+                .uri("/api/events/{id}/entries", eventId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JSON.writeValueAsString(body))
+                .exchange();
+    }
+
+    /** 申し込み、本人に返る申込を返す。 */
+    JsonNode enter(String eventId, String name) {
+        var result = post(eventId, Map.of("requestId", UUID.randomUUID(), "name", name));
+        assertThat(result).hasStatus(HttpStatus.CREATED);
+        return json(result);
+    }
+
+    JsonNode withdraw(String token) {
+        var result = mvc.put().uri("/api/entries/{t}/withdrawal", token).exchange();
+        assertThat(result).hasStatusOk();
+        return json(result);
+    }
+
+    JsonNode mine(String token) {
+        var result = mvc.get().uri("/api/entries/{t}", token).exchange();
+        assertThat(result).hasStatusOk();
+        return json(result);
+    }
+
+    Roster roster(String eventId) {
+        return store.roster(eventId).orElseThrow();
+    }
+
+    int rows(String eventId) {
+        return jdbc.sql("SELECT count(*) FROM entry WHERE event_id = :e")
+                .param("e", eventId)
+                .query(Integer.class)
+                .single();
+    }
+
+    /** 同じ合図で一斉に走らせ、結果を投げた順に返す。 */
+    static <T> List<T> together(List<Callable<T>> tasks) throws Exception {
+        var ready = new CountDownLatch(tasks.size());
+        var go = new CountDownLatch(1);
+        List<Future<T>> futures = new ArrayList<>();
+        try (var pool = Executors.newFixedThreadPool(tasks.size())) {
+            for (var task : tasks) {
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    go.await();
+                    return task.call();
+                }));
+            }
+            ready.await();
+            go.countDown();
+            List<T> results = new ArrayList<>();
+            for (var f : futures) {
+                results.add(f.get(30, TimeUnit.SECONDS));
+            }
+            return results;
+        }
+    }
+
+    @Test
+    void 定員までは参加確定_それより後はキャンセル待ちで_申込順に並ぶ() {
+        String eventId = event(2);
+        JsonNode a = enter(eventId, "あおい");
+        JsonNode b = enter(eventId, "ぶんた");
+        JsonNode c = enter(eventId, "ちなつ");
+        JsonNode d = enter(eventId, "だいち");
+
+        assertThat(a.get("status").asString()).isEqualTo("CONFIRMED");
+        assertThat(b.get("status").asString()).isEqualTo("CONFIRMED");
+        assertThat(c.get("status").asString()).isEqualTo("WAITLISTED");
+        assertThat(c.get("waitingNumber").asInt()).isEqualTo(1);
+        assertThat(d.get("waitingNumber").asInt()).isEqualTo(2);
+        assertThat(a.get("eventId").asString()).isEqualTo(eventId);
+
+        var result = mvc.get().uri("/api/events/{id}/entries", eventId).exchange();
+        assertThat(result).hasStatusOk();
+        assertThat(result).bodyJson().extractingPath("$.confirmed").isEqualTo(List.of("あおい", "ぶんた"));
+        assertThat(result).bodyJson().extractingPath("$.waitlisted").isEqualTo(List.of("ちなつ", "だいち"));
+    }
+
+    @Test
+    void 申し込むと取り消しリンクの値が返り_その値で自分の申込を引ける() {
+        String eventId = event(8);
+        var result = post(eventId, Map.of("requestId", UUID.randomUUID(), "name", "　あおい "));
+        assertThat(result).hasStatus(HttpStatus.CREATED);
+        JsonNode entry = json(result);
+        String token = entry.get("token").asString();
+        // 16 バイトを URL に載る Base64（パディング無し）にすると 22 文字。
+        assertThat(token).matches("[A-Za-z0-9_-]{22}");
+        assertThat(result.getResponse().getHeader("Location")).isEqualTo("/api/entries/" + token);
+        // 前後の空白は落として持つ。
+        assertThat(entry.get("name").asString()).isEqualTo("あおい");
+        assertThat(mine(token)).isEqualTo(entry);
+        assertThat(enter(eventId, "あおい").get("token").asString()).isNotEqualTo(token);
+    }
+
+    @Test
+    void 参加表の並びには取り消しリンクの値が出ない() {
+        String eventId = event(1);
+        String a = enter(eventId, "あおい").get("token").asString();
+        String b = enter(eventId, "ぶんた").get("token").asString();
+        var result = mvc.get().uri("/api/events/{id}/entries", eventId).exchange();
+        assertThat(result).hasStatusOk();
+        assertThat(new String(result.getResponse().getContentAsByteArray(), java.nio.charset.StandardCharsets.UTF_8))
+                .doesNotContain(a)
+                .doesNotContain(b);
+    }
+
+    @Test
+    void 同じ表示名でも別の申込として受ける() {
+        String eventId = event(8);
+        enter(eventId, "あおい");
+        enter(eventId, "あおい");
+        assertThat(roster(eventId).confirmed()).containsExactly("あおい", "あおい");
+    }
+
+    @Test
+    void 参加確定の人が辞退すると_待ちの先頭が参加確定になり_後ろの番号が詰まる() {
+        String eventId = event(2);
+        String a = enter(eventId, "あおい").get("token").asString();
+        enter(eventId, "ぶんた");
+        String c = enter(eventId, "ちなつ").get("token").asString();
+        String d = enter(eventId, "だいち").get("token").asString();
+
+        JsonNode withdrawn = withdraw(a);
+        assertThat(withdrawn.get("status").asString()).isEqualTo("WITHDRAWN");
+        assertThat(withdrawn.get("waitingNumber").asInt()).isZero();
+
+        assertThat(roster(eventId)).isEqualTo(new Roster(List.of("ぶんた", "ちなつ"), List.of("だいち")));
+        assertThat(mine(c).get("status").asString()).isEqualTo("CONFIRMED");
+        assertThat(mine(d).get("waitingNumber").asInt()).isEqualTo(1);
+    }
+
+    @Test
+    void キャンセル待ちの人が辞退すると_その後ろだけが詰まる() {
+        String eventId = event(1);
+        enter(eventId, "あおい");
+        String b = enter(eventId, "ぶんた").get("token").asString();
+        String c = enter(eventId, "ちなつ").get("token").asString();
+
+        withdraw(b);
+
+        assertThat(roster(eventId)).isEqualTo(new Roster(List.of("あおい"), List.of("ちなつ")));
+        assertThat(mine(c).get("waitingNumber").asInt()).isEqualTo(1);
+    }
+
+    @Test
+    void 辞退した申込は順番に戻らず_申し込み直すと最後尾() {
+        String eventId = event(1);
+        String a = enter(eventId, "あおい").get("token").asString();
+        enter(eventId, "ぶんた");
+        withdraw(a);
+
+        JsonNode again = enter(eventId, "あおい");
+
+        assertThat(again.get("status").asString()).isEqualTo("WAITLISTED");
+        assertThat(roster(eventId)).isEqualTo(new Roster(List.of("ぶんた"), List.of("あおい")));
+        assertThat(mine(a).get("status").asString()).isEqualTo("WITHDRAWN");
+    }
+
+    @Test
+    void 辞退を二度送っても結果は同じで_最初の辞退の時刻が残る() {
+        String eventId = event(1);
+        String a = enter(eventId, "あおい").get("token").asString();
+        JsonNode first = withdraw(a);
+        var at = jdbc.sql("SELECT withdrawn_at FROM entry WHERE token = :t")
+                .param("t", a)
+                .query(java.time.OffsetDateTime.class)
+                .single();
+
+        assertThat(withdraw(a)).isEqualTo(first);
+        assertThat(jdbc.sql("SELECT withdrawn_at FROM entry WHERE token = :t")
+                        .param("t", a)
+                        .query(java.time.OffsetDateTime.class)
+                        .single())
+                .isEqualTo(at);
+    }
+
+    @Test
+    void 同じ送信を二度受けても申込は1つで_同じ取り消しリンクを返す() {
+        String eventId = event(8);
+        var body = Map.of("requestId", UUID.randomUUID(), "name", "あおい");
+        JsonNode first = json(post(eventId, body));
+        var second = post(eventId, body);
+        assertThat(second).hasStatus(HttpStatus.CREATED);
+        assertThat(json(second)).isEqualTo(first);
+        assertThat(rows(eventId)).isEqualTo(1);
+    }
+
+    @Test
+    void 定員より多く同時に申し込んでも_全員ぶん記録され_順番が重ならず_先頭から定員までが参加確定() throws Exception {
+        int capacity = 5;
+        int senders = 24;
+        String eventId = event(capacity);
+        List<Callable<Entry>> tasks = new ArrayList<>();
+        for (int i = 0; i < senders; i++) {
+            var draft = new NewEntry(UUID.randomUUID(), "参加者" + i);
+            tasks.add(() -> store.create(eventId, draft).orElseThrow());
+        }
+
+        together(tasks);
+
+        assertThat(rows(eventId)).isEqualTo(senders);
+        List<Integer> seqs = jdbc.sql("SELECT seq FROM entry WHERE event_id = :e ORDER BY seq")
+                .param("e", eventId)
+                .query(Integer.class)
+                .list();
+        assertThat(seqs).doesNotHaveDuplicates().hasSize(senders);
+
+        Roster roster = roster(eventId);
+        assertThat(roster.confirmed()).hasSize(capacity);
+        assertThat(roster.waitlisted()).hasSize(senders - capacity);
+        List<String> all = new ArrayList<>(roster.confirmed());
+        all.addAll(roster.waitlisted());
+        assertThat(all).doesNotHaveDuplicates();
+
+        // 本人に見える状態と待ちの番号が、参加表の並びと食い違わない。
+        List<String> tokens = jdbc.sql(
+                        "SELECT token FROM entry WHERE event_id = :e AND withdrawn_at IS NULL ORDER BY seq")
+                .param("e", eventId)
+                .query(String.class)
+                .list();
+        for (int i = 0; i < tokens.size(); i++) {
+            Entry entry = store.find(tokens.get(i)).orElseThrow();
+            assertThat(entry.name()).isEqualTo(all.get(i));
+            assertThat(entry.status()).isEqualTo(i < capacity ? EntryStatus.CONFIRMED : EntryStatus.WAITLISTED);
+            assertThat(entry.waitingNumber()).isEqualTo(i < capacity ? 0 : i - capacity + 1);
+        }
+    }
+
+    @Test
+    void まだ確定していない申込があるあいだ_同じ募集への次の申込は待ち_その後ろに並ぶ() throws Exception {
+        String eventId = event(1);
+        var inserted = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            Future<?> first = pool.submit(() -> tx.executeWithoutResult(status -> {
+                store.create(eventId, new NewEntry(UUID.randomUUID(), "あおい"));
+                inserted.countDown();
+                try {
+                    release.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }));
+            inserted.await();
+            Future<Entry> second = pool.submit(() -> store.create(eventId, new NewEntry(UUID.randomUUID(), "ぶんた"))
+                    .orElseThrow());
+
+            // 先の申込が確定するまで、後の申込は通らない（先に見えてしまうと、後から押し出されることになる）。
+            Thread.sleep(500);
+            assertThat(second.isDone()).isFalse();
+            assertThat(roster(eventId).confirmed()).isEmpty();
+
+            release.countDown();
+            first.get(30, TimeUnit.SECONDS);
+            assertThat(second.get(30, TimeUnit.SECONDS).status()).isEqualTo(EntryStatus.WAITLISTED);
+        }
+        assertThat(roster(eventId)).isEqualTo(new Roster(List.of("あおい"), List.of("ぶんた")));
+    }
+
+    @Test
+    void 同じ送信が同時に届いても申込は1つで_同じ取り消しリンクを返す() throws Exception {
+        String eventId = event(8);
+        var same = new NewEntry(UUID.randomUUID(), "あおい");
+        List<Callable<Entry>> tasks = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            tasks.add(() -> store.create(eventId, same).orElseThrow());
+        }
+
+        List<Entry> results = together(tasks);
+
+        assertThat(results).containsOnly(results.getFirst());
+        assertThat(rows(eventId)).isEqualTo(1);
+    }
+
+    @Test
+    void 同じ取り消しリンクの辞退が同時に届いても_辞退は1回ぶんで_繰り上がるのは1人() throws Exception {
+        String eventId = event(1);
+        String a = enter(eventId, "あおい").get("token").asString();
+        enter(eventId, "ぶんた");
+        enter(eventId, "ちなつ");
+        List<Callable<Entry>> tasks = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            tasks.add(() -> store.withdraw(a).orElseThrow());
+        }
+
+        List<Entry> results = together(tasks);
+
+        assertThat(results).allSatisfy(e -> assertThat(e.status()).isEqualTo(EntryStatus.WITHDRAWN));
+        assertThat(roster(eventId)).isEqualTo(new Roster(List.of("ぶんた"), List.of("ちなつ")));
+    }
+
+    @Test
+    void 辞退と申込が同時に届いても_参加確定は定員を超えず_空きがあるのに待ちが残らない() throws Exception {
+        int capacity = 4;
+        String eventId = event(capacity);
+        List<String> first = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            first.add(enter(eventId, "先" + i).get("token").asString());
+        }
+        List<Callable<Entry>> tasks = new ArrayList<>();
+        // 参加確定の3人とキャンセル待ちの1人が辞退し、同時に6人が申し込む。
+        for (String token : List.of(first.get(0), first.get(1), first.get(3), first.get(5))) {
+            tasks.add(() -> store.withdraw(token).orElseThrow());
+        }
+        for (int i = 0; i < 6; i++) {
+            var draft = new NewEntry(UUID.randomUUID(), "後" + i);
+            tasks.add(() -> store.create(eventId, draft).orElseThrow());
+        }
+
+        together(tasks);
+
+        Roster roster = roster(eventId);
+        // 残るのは 8 - 4 + 6 = 10 人。先に申し込んでいた人が、後から来た人より前に並ぶ。
+        assertThat(roster.confirmed()).containsExactly("先2", "先4", "先6", "先7");
+        assertThat(roster.waitlisted())
+                .hasSize(6)
+                .allSatisfy(name -> assertThat(name).startsWith("後"));
+    }
+
+    static List<Map<String, Object>> badDrafts() {
+        var bad = new ArrayList<Map<String, Object>>();
+        for (String name : List.of("", " 　", "あ".repeat(31))) {
+            bad.add(Map.of("requestId", UUID.randomUUID(), "name", name));
+        }
+        bad.add(Map.of("requestId", "uuid ではない", "name", "あおい"));
+        for (String missing : List.of("requestId", "name")) {
+            var body = new HashMap<String, Object>(Map.of("requestId", UUID.randomUUID(), "name", "あおい"));
+            body.remove(missing);
+            bad.add(body);
+        }
+        return bad;
+    }
+
+    @ParameterizedTest
+    @MethodSource("badDrafts")
+    void 表示名が空か長すぎるか_送信の値が無ければ400のProblemDetailで_申込を作らない(Map<String, Object> body) {
+        String eventId = event(8);
+        assertThat(post(eventId, body))
+                .hasStatus(HttpStatus.BAD_REQUEST)
+                .hasContentType(MediaType.APPLICATION_PROBLEM_JSON);
+        assertThat(rows(eventId)).isZero();
+    }
+
+    @Test
+    void 表示名は30文字まで受ける() {
+        String eventId = event(8);
+        assertThat(enter(eventId, "あ".repeat(30)).get("name").asString()).hasSize(30);
+    }
+
+    @Test
+    void 無い募集への申込と並びは404のProblemDetail() {
+        assertThat(post("no-such-event", Map.of("requestId", UUID.randomUUID(), "name", "あおい")))
+                .hasStatus(HttpStatus.NOT_FOUND)
+                .hasContentType(MediaType.APPLICATION_PROBLEM_JSON);
+        assertThat(mvc.get().uri("/api/events/{id}/entries", "no-such-event"))
+                .hasStatus(HttpStatus.NOT_FOUND)
+                .hasContentType(MediaType.APPLICATION_PROBLEM_JSON);
+    }
+
+    @Test
+    void 無い取り消しリンクは_見るのも辞退も404のProblemDetail() {
+        assertThat(mvc.get().uri("/api/entries/{t}", "no-such-entry"))
+                .hasStatus(HttpStatus.NOT_FOUND)
+                .hasContentType(MediaType.APPLICATION_PROBLEM_JSON);
+        assertThat(mvc.put().uri("/api/entries/{t}/withdrawal", "no-such-entry"))
+                .hasStatus(HttpStatus.NOT_FOUND)
+                .hasContentType(MediaType.APPLICATION_PROBLEM_JSON);
+    }
+}
