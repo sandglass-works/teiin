@@ -28,16 +28,12 @@ class EventStore {
         this.jdbc = jdbc;
     }
 
-    /**
-     * 募集を作る。同じ {@code requestId} の募集が既にあれば、作らずにそれを返す（二重送信を DB の一意制約で1つにする）。
-     *
-     * <p>{@code DO UPDATE} で同じ値を書き戻すのは、ぶつかったときも既存の行を {@code RETURNING} で受け取るため。
-     */
+    /** 募集を作る。同じ {@code requestId} の募集が既にあれば、最初の募集を返す。 */
     Event create(NewEvent draft) {
         return jdbc.sql("""
                         INSERT INTO event (id, request_id, title, starts_at, place, capacity)
                         VALUES (:id, :requestId, :title, :startsAt, :place, :capacity)
-                        ON CONFLICT (request_id) DO UPDATE SET request_id = EXCLUDED.request_id
+                        ON CONFLICT (request_id) DO SELECT
                         RETURNING id, title, starts_at, place, capacity
                         """)
                 .param("id", newId())

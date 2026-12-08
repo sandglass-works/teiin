@@ -125,11 +125,23 @@ class EventApiTests {
     }
 
     @Test
-    void 同じ送信を二度受けても募集は1つで_同じIDを返す() {
+    void 同じ送信キーで内容を変えても最初の募集を返し_行を更新しない() {
         UUID requestId = UUID.randomUUID();
-        String first = createdId(draft(requestId));
-        String second = createdId(draft(requestId));
-        assertThat(second).isEqualTo(first);
+        var first = post(draft(requestId));
+        assertThat(first).hasStatus(HttpStatus.CREATED);
+        // xmin はこの行の版を作ったトランザクション。値が同じでも UPDATE すれば変わる。
+        var version = jdbc.sql("SELECT xmin::text FROM event WHERE request_id = :r")
+                .param("r", requestId)
+                .query(String.class);
+        String originalVersion = version.single();
+
+        var retry = new HashMap<>(draft(requestId));
+        retry.put("title", "バスケットボール");
+        var second = post(retry);
+        assertThat(second).hasStatus(HttpStatus.CREATED);
+        assertThat(JSON.readTree(second.getResponse().getContentAsByteArray()))
+                .isEqualTo(JSON.readTree(first.getResponse().getContentAsByteArray()));
+        assertThat(version.single()).isEqualTo(originalVersion);
         assertThat(rowsFor(requestId)).isEqualTo(1);
     }
 
