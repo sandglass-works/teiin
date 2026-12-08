@@ -17,9 +17,9 @@ import {
 } from "../ui.tsx";
 
 const STATUS_LOOK = {
-  CONFIRMED: { heading: "参加確定", tone: "bg-emerald-100 text-emerald-600", Mark: CheckIcon },
-  WAITLISTED: { heading: "キャンセル待ち", tone: "bg-amber-100 text-amber-600", Mark: HourglassIcon },
-  WITHDRAWN: { heading: "辞退しました", tone: "bg-slate-100 text-slate-500", Mark: CrossIcon },
+  CONFIRMED: { heading: "参加確定", tone: "bg-emerald-100 text-emerald-800", Mark: CheckIcon },
+  WAITLISTED: { heading: "キャンセル待ち", tone: "bg-amber-100 text-amber-800", Mark: HourglassIcon },
+  WITHDRAWN: { heading: "辞退しました", tone: "bg-slate-100 text-slate-700", Mark: CrossIcon },
 } as const;
 
 /** 自分の申込を見る・取り消す（`/entries/:entryToken`。本人用の取り消しリンク）。 */
@@ -37,7 +37,10 @@ export default function EntryPage() {
         <h1 className="flex items-baseline gap-2 text-xl font-bold">
           {look.heading}
           {entry.status === "WAITLISTED" && (
-            <span className="text-3xl text-amber-600 tabular-nums">{entry.waitingNumber}</span>
+            <span className="text-3xl text-amber-800 tabular-nums">
+              {entry.waitingNumber}
+              <span className="ml-0.5 text-base">番目</span>
+            </span>
           )}
         </h1>
         <p className="max-w-full break-words text-slate-700">{entry.name}</p>
@@ -54,9 +57,9 @@ export default function EntryPage() {
             <CalendarIcon className="size-4 shrink-0 text-slate-400" />
             <time dateTime={event.startsAt}>{formatStartsAt(event.startsAt)}</time>
           </span>
-          <span className="flex items-center gap-2 text-sm break-words text-slate-600">
+          <span className="flex items-center gap-2 text-sm text-slate-600">
             <PlaceIcon className="size-4 shrink-0 text-slate-400" />
-            {event.place}
+            <span className="min-w-0 break-words">{event.place}</span>
           </span>
         </span>
         <PeopleIcon className="size-5 shrink-0 text-sky-600" />
@@ -65,7 +68,7 @@ export default function EntryPage() {
 
       {entry.status !== "WITHDRAWN" && (
         <>
-          <CopyLink link={link} label="取り消しリンク" />
+          <CopyLink key={link} link={link} kind="entry" />
           <Withdraw />
         </>
       )}

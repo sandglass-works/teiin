@@ -29,14 +29,14 @@ test("定員を超えた申込はキャンセル待ちになり、参加確定�
   await first.getByRole("button", { name: "申し込む" }).click();
   await expect(first).toHaveURL(/\/entries\/[A-Za-z0-9_-]{22}$/);
   await expect(first.getByRole("heading", { level: 1 })).toHaveText("参加確定");
-  expect(await first.getByLabel("取り消しリンク").inputValue()).toBe(first.url());
+  expect(await first.getByRole("textbox", { name: "本人用の取り消しリンク" }).inputValue()).toBe(first.url());
 
   // 2 人目が開くと満員で、押す前にキャンセル待ちだと分かる。申し込むと待ちの 1 番目。
   const second = await participant(browser, link);
   await expect(second.getByRole("meter", { name: "参加確定" })).toHaveAttribute("aria-valuenow", "1");
   await second.getByLabel("表示名").fill("ぶんた");
   await second.getByRole("button", { name: "キャンセル待ち" }).click();
-  await expect(second.getByRole("heading", { level: 1 })).toHaveText("キャンセル待ち1");
+  await expect(second.getByRole("heading", { level: 1 })).toHaveText("キャンセル待ち1番目");
 
   // 参加表には、参加確定とキャンセル待ちが申込順に並ぶ。
   await page.reload();
