@@ -9,7 +9,8 @@
     "typecheck": "tsc -b",
     "lint": "oxlint --deny-warnings",
     "test": "vitest run",
-    "e2e": "playwright install chromium-headless-shell && playwright test",
+    "e2e:browser": "playwright install chromium-headless-shell",
+    "e2e": "pnpm run e2e:browser && playwright test",
     "preview": "vite preview"
   },
   "dependencies": {

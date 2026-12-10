@@ -7,10 +7,10 @@ import { REPO_ROOT, readSource } from "./lib/sources.ts";
 
 /** ゲートが回す工程。CI と手元で同じ。足すときは scripts/gate.sh とここを一緒に直す。 */
 const STEPS = [
-  "web:typecheck",
   "web:lint",
   "web:test",
   "web:build",
+  "e2e:browser",
   "api:check",
   "e2e",
   "typecheck",

@@ -25,7 +25,9 @@ runs:
 
     - name: 依存を入れる
       shell: bash
-      run: pnpm install --frozen-lockfile
+      run: |
+        pnpm install --frozen-lockfile
+        echo "TEIIN_FROZEN_INSTALL_DONE=1" >> "$GITHUB_ENV"
 
     # devEngines.runtime で入った Node を、ランナーに入っている Node より先に使わせる。
     - name: リポジトリが決めた Node を PATH の先頭へ

@@ -22,7 +22,8 @@ name: CI
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review]
+    # draft の間に検査するので、レビュー可能に切り替えた同じコミットを再実行しない。
+    types: [opened, synchronize, reopened]
   merge_group:
     types: [checks_requested]
 
