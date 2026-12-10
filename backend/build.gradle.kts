@@ -1,5 +1,15 @@
 import net.ltgt.gradle.errorprone.errorprone
 
+buildscript {
+    dependencies {
+        constraints {
+            classpath("org.apache.commons:commons-lang3:3.18.0") {
+                because("Spring Boot プラグインの推移依存に CVE-2025-48924 の修正版を使う")
+            }
+        }
+    }
+}
+
 plugins {
     java
     id("org.springframework.boot") version "4.2.0"
@@ -66,8 +76,8 @@ tasks.named<JavaCompile>("compileTestJava") {
 
 spotless {
     java {
+        // 未使用の import も Palantir が取り除く。
         palantirJavaFormat("2.103.0")
-        removeUnusedImports()
         formatAnnotations()
     }
 }
