@@ -19,7 +19,7 @@ export default defineConfig({
     ? [
         {
           ...serverOptions,
-          command: "bash scripts/gradle.sh bootTestRun --no-daemon --console=plain",
+          command: "bash scripts/gradle.sh bootTestRun --console=plain",
           cwd: "..",
           env: { SERVER_ADDRESS: "127.0.0.1", SERVER_PORT: "18080" },
           url: "http://127.0.0.1:18080/actuator/health",

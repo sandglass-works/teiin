@@ -4,11 +4,11 @@
 #
 # ## レーン（並列）
 #
-#   A 画面（frontend/）: web:typecheck → web:lint → web:test → web:build
+#   A 画面（frontend/）: web:lint → web:test → web:build（型検査も含む）
 #   B API（backend/）  : api:check（Gradle の check。整形の検査・Error Prone と NullAway つきのコンパイル・
 #                        Testcontainers の PostgreSQL でのテスト）。続いて専用 DB とブラウザで E2E。Docker が要る
 #   C 道具             : typecheck → lint → test → test:shell（フック・worktree・ゲートのスクリプトと走査テスト）
-#   D                  : lockfile → format:check（誰とも競合しない）
+#   D                  : lockfile（依存の導入で検査済みなら省く） → format:check（誰とも競合しない）
 #
 # ## 落ちたときの出し方
 #
@@ -72,7 +72,6 @@ lanes=""
 (
   guard_lane
   rc=0
-  step web:typecheck pnpm --filter frontend run typecheck || rc=1
   step web:lint pnpm --filter frontend run lint || rc=1
   step web:test pnpm --filter frontend run test || rc=1
   step web:build pnpm --filter frontend run build || rc=1
@@ -81,10 +80,18 @@ lanes=""
 lanes="$lanes $!"
 
 (
+  # ブラウザの取得は Gradle と並行する。中断時は両方をこのレーンのグループで止める。
+  set +m
   guard_lane
   rc=0
+  step e2e:browser pnpm --filter frontend run e2e:browser &
+  browser_pid=$!
   step api:check bash scripts/gradle.sh check --console=plain || rc=1
-  step e2e env TEIIN_E2E_ISOLATED=1 pnpm run e2e || rc=1
+  if wait "$browser_pid"; then
+    step e2e env TEIIN_E2E_ISOLATED=1 pnpm --filter frontend exec playwright test || rc=1
+  else
+    rc=1
+  fi
   exit $rc
 ) </dev/null &
 lanes="$lanes $!"
@@ -104,7 +111,9 @@ lanes="$lanes $!"
   guard_lane
   rc=0
   # package.json と pnpm-lock.yaml が食い違っていないか（node_modules には触らない）。
-  step lockfile pnpm install --lockfile-only --frozen-lockfile --ignore-scripts || rc=1
+  if [ "${TEIIN_FROZEN_INSTALL_DONE:-}" != "1" ]; then
+    step lockfile pnpm install --lockfile-only --frozen-lockfile --ignore-scripts || rc=1
+  fi
   step format:check pnpm run format:check ${CACHE[@]+"${CACHE[@]}"} || rc=1
   exit $rc
 ) </dev/null &
