@@ -3,7 +3,7 @@ import net.ltgt.gradle.errorprone.errorprone
 buildscript {
     dependencies {
         constraints {
-            classpath("org.apache.commons:commons-lang3:3.18.0") {
+            classpath("org.apache.commons:commons-lang3:3.22.0") {
                 because("Spring Boot プラグインの推移依存に CVE-2025-48924 の修正版を使う")
             }
         }
