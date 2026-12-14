@@ -3,7 +3,7 @@
  *
  * **このリポジトリ自身には当てない。** 毎回、一時ディレクトリに git リポジトリと worktree を作り、cwd をそこに固定する
  * （判定を間違えたスクリプトが、テストを走らせている worktree を消すのを防ぐ）。
- * GitHub と DB には繋がない。gh は PR の一覧を返すだけの偽物、docker は存在しないコンテナ名で「繋がらない」にする。
+ * GitHub と DB には繋がない。gh と docker は偽物に差し替える。
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
@@ -21,8 +21,8 @@ import {
 } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { describe, expect, test } from "vitest";
+import { dirname, join } from "node:path";
+import { describe, expect, test, vi } from "vitest";
 import { childEnv } from "./lib/child-env.ts";
 import { REPO_ROOT } from "./lib/sources.ts";
 
@@ -65,6 +65,11 @@ const it = test
   .extend("root", ({ onTestFinished }) => {
     const dir = mkdtempDisposableSync(join(tmpdir(), "teiin wt-"));
     onTestFinished(() => dir.remove());
+    writeFileSync(join(dir.path, "docker"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    vi.stubEnv("PATH", `${dir.path}:${process.env.PATH}`);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     return realpathSync(dir.path);
   })
   .extend("repo", ({ root }) => repoWithWorktree(root));
@@ -74,6 +79,7 @@ function repoWithWorktree(root: string, name = "1-trial", branch = "feat/1-trial
   const main = join(root, "app");
   execFileSync("git", ["init", "-q", "-b", "main", main], { env: childEnv(), timeout: SCRIPT_TIMEOUT });
   writeFileSync(join(main, "README.md"), "x\n");
+  writeFileSync(join(main, "compose.yaml"), "name: teiin\nservices: {}\n");
   mkdirSync(join(main, "personal-memos"));
   writeFileSync(join(main, "personal-memos", ".gitkeep"), "");
   writeFileSync(join(main, ".gitignore"), ".env\n.claude/worktrees/\n/personal-memos/*\n!/personal-memos/.gitkeep\n");
@@ -340,18 +346,116 @@ describe("worktree の .env（env-init.sh）", () => {
   );
 });
 
+/** 一覧には停止済み・別のリポジトリ・共有・場所が混在するプロジェクトも含める。変更操作だけを記録する。 */
+function fakeCompose(root: string, dir: string) {
+  const log = join(root, "operations");
+  writeFileSync(log, "");
+  const rows = (values: string[][]) => values.map((row) => JSON.stringify(row)).join("\n");
+  const containers = rows([
+    ["dedicated", dir, "c1"],
+    ["dedicated", dir, "c2"],
+    ["teiin", dir, "shared"],
+    ["mixed", dir, "local"],
+    ["mixed", join(root, "other"), "foreign"],
+    ["elsewhere", join(root, "other", ".claude/worktrees/gone"), "other"],
+    ["escaped", `${dir}/../../other`, "escape"],
+    ["sibling", `${dirname(dir)}-copy/gone`, "sibling"],
+    ["unknown", "", "missing"],
+  ]);
+  writeFileSync(
+    join(root, "docker"),
+    `#!/bin/sh
+case "$1 $2" in
+  "container ls") cat <<'ROWS'
+${containers}
+ROWS
+    ;;
+  "volume ls") cat <<'ROWS'
+${rows([
+  ["dedicated", "dedicated_data"],
+  ["alone", "alone_data"],
+  ["mixed", "mixed_data"],
+  ["teiin", "teiin_data"],
+])}
+ROWS
+    ;;
+  "image ls") printf '%s\\n' img1 img2 ;;
+  "image inspect") cat <<'ROWS'
+${rows([
+  ["dedicated", "img1"],
+  ["image-only", "img2"],
+])}
+ROWS
+    ;;
+  "info ") exit 0 ;;
+  "compose -p") echo "$PWD $*" >> "${log}"; exit "\${DOWN_STATUS:-0}" ;;
+  *) echo "$PWD $*" >> "${log}" ;;
+esac
+`,
+  );
+  return () => readFileSync(log, "utf8");
+}
+
 describe("片づけ（remove.sh）", () => {
   const rm = (cwd: string, target: string) => inDir(cwd, "bash", [REMOVE, target], NO_DB);
 
   it(
+    "変更があれば Compose も残し、片づけるときは専用プロジェクトだけを中で down する",
+    ({ root, repo: { main, wt } }) => {
+      const operations = fakeCompose(root, wt);
+      writeFileSync(join(wt, "README.md"), "変更");
+      expect(rm(main, wt).status).not.toBe(0);
+      expect(operations()).toBe("");
+      writeFileSync(join(wt, "README.md"), "x\n");
+      expect(rm(main, wt).status).toBe(0);
+      expect(existsSync(wt)).toBe(false);
+      expect(operations()).toContain(`${wt} compose `);
+      expect(operations()).toContain("-p dedicated");
+      expect(operations()).toContain("down --rmi local -v --remove-orphans");
+      expect(operations()).not.toMatch(/-p (teiin|mixed|elsewhere)/);
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    "Docker 停止中は database の登録があっても残ったことを知らせて worktree を消す",
+    ({ repo: { main, wt } }) => {
+      writeFileSync(git(wt, "rev-parse", "--git-path", "teiin-database"), `wt_test ${"a".repeat(32)}\n`);
+      const result = rm(main, wt);
+      expect(result.status).toBe(0);
+      expect(result.stderr).toContain("Docker の分が残った");
+      expect(existsSync(wt)).toBe(false);
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    "ロック中は down せず、Docker が動作中に down が失敗したら再試行できるように残す",
+    ({ root, repo: { main, wt } }) => {
+      const operations = fakeCompose(root, wt);
+      git(main, "worktree", "lock", wt);
+      expect(rm(main, wt).status).not.toBe(0);
+      expect(operations()).toBe("");
+      git(main, "worktree", "unlock", wt);
+      const result = inDir(main, "bash", [REMOVE, wt], { DOWN_STATUS: "1" });
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain("Docker の分が残った");
+      expect(existsSync(wt)).toBe(true);
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
     "本体のクローンと、登録されていないパスは片づけない",
-    ({ repo: { main } }) => {
+    ({ root, repo: { main } }) => {
+      const operations = fakeCompose(root, main);
       expect(rm(main, main).status).not.toBe(0);
       expect(existsSync(main)).toBe(true);
       const stray = join(main, ".claude", "worktrees", "9-stray");
       mkdirSync(stray, { recursive: true });
       expect(rm(main, stray).status).not.toBe(0);
       expect(existsSync(stray)).toBe(true);
+      expect(operations()).toBe("");
     },
     TEST_TIMEOUT,
   );
@@ -531,6 +635,44 @@ describe("マージ済みの片づけ（prune.sh）", () => {
     writeFileSync(join(dir, "gh"), `#!/bin/sh\ncat "${dir}/prs.json"\n`, { mode: 0o755 });
     return inDir(cwd, "bash", [PRUNE, "--no-fetch", ...args], { ...NO_DB, WT_GH: join(dir, "gh"), ...extra });
   }
+
+  it(
+    "削除済みの場所だけを dry-run に出し、確かめられたプロジェクトの分だけを消す",
+    ({ root, repo: { main, wt } }) => {
+      const operations = fakeCompose(root, wt);
+      expect(prune(main, [], ["--dry-run"]).stderr).not.toContain("消す予定: Docker");
+      const missing = join(main, ".claude/worktrees/2-gone");
+      fakeCompose(root, missing);
+      const preview = prune(main, [], ["--dry-run"]);
+      expect(preview.stderr).toContain("消す予定: Docker dedicated");
+      expect(preview.stderr).toContain("2-gone");
+      for (const unowned of ["alone_data", "img2", "mixed", "unknown"]) {
+        expect(preview.stderr).toContain(unowned);
+      }
+      expect(operations()).toBe("");
+      expect(prune(main, []).status).toBe(0);
+      const actions = operations();
+      expect(actions).toContain("container stop c1 c2");
+      expect(actions).toContain("container rm -v c1 c2");
+      expect(actions).toContain("image rm img1");
+      expect(actions).toContain("volume rm dedicated_data");
+      expect(actions).not.toMatch(/alone_data|mixed_data|teiin_data|img2|other|escape|foreign|shared|missing|sibling/);
+      expect(existsSync(wt)).toBe(true);
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    "ローカルに作業ブランチが無くても Docker の残りを確認する",
+    ({ root }) => {
+      const main = join(root, "empty");
+      git(root, "init", "-q", "-b", "main", main);
+      const operations = fakeCompose(root, join(main, ".claude/worktrees/2-gone"));
+      expect(prune(main, [], ["--dry-run"]).stderr).toContain("消す予定: Docker dedicated");
+      expect(operations()).toBe("");
+    },
+    TEST_TIMEOUT,
+  );
 
   it(
     "--dry-run は何も消さない",

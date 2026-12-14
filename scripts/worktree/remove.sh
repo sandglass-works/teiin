@@ -9,7 +9,7 @@
 # 何をするか（**消すものは名前で指定する。一括削除は使わない**）:
 #   1. その worktree の dev サーバー（.env の WEB_PORT・SERVER_PORT で listen していて、cwd がその worktree の中のもの）を止める
 #   2. ほかにまだ中で動いているプロセス（cwd がその中）があれば、何も消さずに終わる
-#   3. git worktree remove（**--force は付けない**。未コミットの変更か追跡外のファイルがあれば git が断る＝何も消さない）
+#   3. 変更とロックが無ければ、専用の Compose を片づけてから git worktree remove（--force なし）
 #   4. worktree の登録と所有情報が一致した database を DROP DATABASE
 #
 # ブランチは消さない（push 済みの作業や PR の元なので）。node_modules と build はディレクトリごと消える。
@@ -56,9 +56,8 @@ esac
 [ -d "$path" ] && path="$(cd "$path" && pwd -P)"
 path="${path%/}"
 
-# 判定は**渡されたパスのリポジトリ**で行う（このスクリプトの置き場ではなく）。置き場で決めると、
-# worktree の中から「本体」のつもりで自分の頂点を渡したときに、登録済みの worktree として消してしまう。
-main=$(wt_main_root "${path}" 2>/dev/null || wt_main_root "$PWD") || exit 1
+# 別のリポジトリの worktree を絶対パスで渡されても片づけない。
+main=$(wt_main_root "$PWD") || exit 1
 
 registered=$(git -C "$main" worktree list --porcelain | sed -n 's/^worktree //p')
 printf '%s\n' "$registered" | grep -qxF "$path" || {
@@ -67,6 +66,10 @@ printf '%s\n' "$registered" | grep -qxF "$path" || {
 }
 [ "$path" != "$main" ] || {
   say "${path} は本体のクローンなので片づけない"
+  exit 1
+}
+wt_is_linked "$path" && [ "$(wt_main_root "$path")" = "$main" ] || {
+  say "このリポジトリの追加の worktree と確認できないため片づけない"
   exit 1
 }
 
@@ -100,13 +103,21 @@ fi
 # 登録は worktree と一緒に消えるので先に読む。未登録の旧 database は人の確認に委ねる。
 record=$(wt_db_record "$path") || exit 1
 db=""
+offline=false
 if [ -f "$record" ]; then
   if ! read -r db owner <"$record" || ! [[ "$db" =~ ^wt_[a-z0-9_]{1,60}$ && "$owner" =~ ^[a-f0-9]{32}$ ]]; then
     say "所有情報を読めないため worktree と database を残した"
     exit 1
   fi
-  remote=$(wt_db_owner "$db") || { say "database の所有者を確認できないため worktree を残した"; exit 1; }
-  if [ "$remote" != "teiin-worktree:$owner" ]; then
+  if ! remote=$(wt_db_owner "$db" 2>/dev/null); then
+    if docker info >/dev/null 2>&1; then
+      say "database の所有者を確認できないため worktree を残した"
+      exit 1
+    fi
+    say "Docker の分が残った（database と専用ロールを確認できない）"
+    offline=true
+    db=""
+  elif [ "$remote" != "teiin-worktree:$owner" ]; then
     say "所有情報が一致しない database は残す"
     db=""
   fi
@@ -114,7 +125,19 @@ elif [ -n "$(wt_configured_db "$path")" ]; then
   say "所有情報が未登録の database は残す"
 fi
 
-# 3. worktree 本体。変更が残っていれば git が断る＝何も消さない。
+# 3. Git が削除を断る理由を down の前に調べる。git worktree remove 自体にも --force は付けない。
+dirty=$(git -C "$path" status --porcelain --untracked-files=all --ignore-submodules=none) || exit 1
+gitdir=$(git -C "$path" rev-parse --absolute-git-dir) || exit 1
+if [ -n "$dirty" ] || [ -e "$gitdir/locked" ]; then
+  say "${path} に未コミットの変更・追跡外のファイル・ロックのいずれかがあるので残した"
+  exit 1
+fi
+if ! $offline; then
+  if ! (cd "$path" && node "$HERE/compose.ts" remove) && docker info >/dev/null 2>&1; then
+    say "Compose を片づけられなかったため worktree を残した"
+    exit 1
+  fi
+fi
 if ! git -C "$main" worktree remove "$path" >&2; then
   say "${path} に未コミットの変更か追跡外のファイルがあるので残した（database も残した）。要らないと確かめたら人が消す"
   exit 1
