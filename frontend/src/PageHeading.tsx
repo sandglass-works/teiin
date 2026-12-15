@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { useLocation } from "react-router";
 
 /** ページに着いたら見出しから読めるようにする。同じページ内の更新ではフォーカスを保つ。 */
@@ -18,7 +18,8 @@ export default function PageHeading({
     document.title = `${title} | teiin`;
   }, [title]);
 
-  useEffect(() => {
+  // 表示直後に選んだ入力欄やリンクからフォーカスを奪わないよう、描画前に移す。
+  useLayoutEffect(() => {
     heading.current?.focus({ preventScroll: true });
   }, [pathname]);
 
