@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# マージ済みの PR の worktree とローカルのブランチを**片づける**。`pnpm wt:prune [--dry-run]`。
+# マージ済みの PR の worktree とローカルのブランチ、削除済み worktree の Compose を片づける。`pnpm wt:prune [--dry-run]`。
 #
 #   wt:new（新しいブランチを作る直前）と、メインの作業場所での pull（.husky/post-merge・裏で）からも呼ぶ。
 #   git にも GitHub にも「PR がマージされたら手元の worktree を消す」機能は無いので、必ず通る操作に相乗りさせる。
@@ -74,7 +74,6 @@ $dry_run || g worktree prune
 protect=$(g branch --show-current)
 candidates=$(g for-each-ref --format='%(refname:short)' refs/heads/ |
   grep -v -x -F main | grep -v -x -F "${protect:-(detached)}" || true)
-[ -n "$candidates" ] || exit 0
 
 # マージ済みの PR（`<ブランチ><TAB><head の SHA><TAB><PR 番号>`）。ブランチごとに gh を呼ぶと
 # 100本で数十秒かかる（gh pr list で全件引いても12秒）ので、GraphQL の別名で束ねて引く。
@@ -103,6 +102,7 @@ flush() {
   chunk=()
 }
 while IFS= read -r b; do
+  [ -n "$b" ] || continue
   chunk+=("$b")
   if [ ${#chunk[@]} -ge 50 ]; then flush || break; fi
 done <<<"$candidates"
@@ -110,6 +110,15 @@ flush || {
   say "GitHub に PR の状態を問い合わせられない（\`gh auth status\` を確かめる）。何も消さない"
   exit 1
 }
+
+# ブランチも既に消えていることがある。remove.sh や database の割り当てとは同時に片づけない。
+(
+  wt_lock_resources "$main" || exit 1
+  mode=prune
+  $dry_run && mode=--dry-run
+  node "$HERE/compose.ts" "$mode" "$(WT_HOME= wt_home "$main")"
+) || say "Compose の片づけが完了しなかった"
+[ -n "$candidates" ] || exit 0
 
 # PR の head のコミットを手元に揃える。「Update branch」で GitHub 側に足されたマージコミットは手元に無いので、
 # PR の ref から取る。--no-fetch でも取る（省くのは origin/* の取り直しで、これは手元に無いときだけの1本）。
@@ -205,7 +214,7 @@ while IFS= read -r b <&3; do
 done 3<<<"$candidates"
 
 if $dry_run; then
-  say "dry-run: 何も消していない（残す ${kept} 件）"
+  say "dry-run: 何も消していない（残すブランチ ${kept} 件）"
 elif [ $((removed_wt + removed_br + kept)) -gt 0 ]; then
   say "worktree ${removed_wt} 件・ブランチ ${removed_br} 件を片づけた（残す ${kept} 件）"
 fi
