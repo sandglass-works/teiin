@@ -5,6 +5,7 @@ paths:
   - "scripts/dev-stop.sh"
   - "compose.yaml"
   - ".husky/post-merge"
+  - ".husky/post-rewrite"
   - "tests/worktree.shell.test.ts"
 ---
 
