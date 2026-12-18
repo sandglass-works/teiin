@@ -1,5 +1,6 @@
 /**
- * PreToolUse のフックの入口。止める判定（checks/）と、触ったパスの規約の注入（lib/rules.ts）を1回の起動で行う。
+ * PreToolUse のフックの入口。止める判定（checks/）と、知らせるだけの文（notes/）・触ったパスの規約（lib/rules.ts）の
+ * 注入を1回の起動で行う。
  *
  * 1本にまとめているのは、Bash を呼ぶたびに Node を何本も起こさないため。判定ごとのテストは checks/ の単位で持つ。
  *
@@ -43,7 +44,17 @@ async function main(): Promise<string | undefined> {
     }
   }
 
-  const context = await rulesContext(tool, toolInput, cwd, input.session_id, commands);
+  const notes: string[] = [];
+  try {
+    const { memoryPlacementNote } = await import("./notes/memory-placement.ts");
+    const note = memoryPlacementNote({ tool, toolInput, cwd, commands });
+    if (note !== undefined) notes.push(note);
+  } catch {
+    // 知らせるだけなので、壊れていても素通り
+  }
+  const rules = await rulesContext(tool, toolInput, cwd, input.session_id, commands);
+  if (rules !== undefined) notes.push(rules);
+  const context = notes.length > 0 ? notes.join("\n\n") : undefined;
   return context === undefined
     ? undefined
     : JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: context } });

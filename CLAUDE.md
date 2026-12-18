@@ -29,7 +29,7 @@ teiin は、定員のある集まりのキャンセル待ち付き参加表。�
 - 1 issue = 1 スレッド。別件は直さず issue にする。
 - 作業はタスクごとの worktree で行い、本体のクローンは `main` のまま置く。作るのは `EnterWorktree`（Codex は `pnpm wt:new`）、消すのは `pnpm wt:rm`。
 - 後片づけは自分の worktree の分だけ。dev サーバーは `pnpm dev:stop` で止める。`pkill`・`killall`・DB コンテナの停止は使わない。
-- 決まりはリポジトリに書く（置き場は skill `claude-config`）。メモリは、このマシン限定か公開できないことだけ。理由と手順は `docs/README.md` の索引から引く。
+- 「覚えておいて」と言われても、決まりはリポジトリに書く（置き場は skill `claude-config`）。メモリは、このマシン限定か公開できないことだけ。理由と手順は `docs/README.md` の索引から引く。
 
 ## ブランチと PR
 
