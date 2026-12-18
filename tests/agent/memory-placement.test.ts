@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { commandsOf } from "../../.claude/hooks/lib/shell.ts";
 import { MEMORY_NOTE, memoryPlacementNote } from "../../.claude/hooks/notes/memory-placement.ts";
 
-const MEMORY = "/home/u/.claude/projects/-x-teiin/memory";
+const MEMORY = "~/.claude/projects/-example/memory";
 
 function note(tool: string, input: string | Record<string, unknown>): string | undefined {
   const toolInput = typeof input === "string" ? { command: input } : input;
@@ -18,7 +18,7 @@ const MUST_NOTE: readonly [string, string | Record<string, unknown>][] = [
   ["Write", { file_path: `${MEMORY}/rule.md` }],
   ["Edit", { file_path: `${MEMORY}/MEMORY.md` }],
   ["MultiEdit", { file_path: `${MEMORY}/MEMORY.md` }],
-  ["Write", { file_path: "~/.claude/projects/-x-teiin/memory/rule.md" }],
+  ["Write", { file_path: "/tmp/.claude/projects/-example/memory/rule.md" }],
   ["Bash", `echo x > ${MEMORY}/rule.md`],
   ["Bash", `echo x >> ${MEMORY}/MEMORY.md`],
   ["Bash", `cat <<'EOF' > ${MEMORY}/rule.md\nx\nEOF`],
