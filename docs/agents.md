@@ -24,6 +24,10 @@ Claude Code と Codex の両方で、同じ指示・skill・歯止めが効く�
 
 もう1つ、フックは `.claude/rules/*.md` を、その `paths:` に当たるファイルを Write や Bash で触ったときにも載せる（Claude Code は Read したときにしか載せないため）。
 
+止めずに知らせるだけのものもある。エージェントのメモリ（`~/.claude/projects/<名前>/memory/`）へ書く直前に、置き場の確かめを載せる（`notes/memory-placement.ts`）。
+「覚えておいて」と言われると、メモリ機能の組み込みの指示が skill `claude-config` より先に効き、リポジトリに書くべき決まりがメモリへ入るため。
+手元のパスや公開できないことはメモリが正しい置き場なので止めない。
+
 フックは1つの Node のプロセス（`pre-tool-use.ts`）にまとめてある。Bash を呼ぶたびに判定の数だけ Node を起こさないため。
 動かす Node は `devEngines.runtime` で入る `node_modules/.bin/node`（`.claude/hooks/run.sh`）。
 
@@ -41,6 +45,22 @@ worktree を作る・消すのは `WorktreeCreate` / `WorktreeRemove` のフッ�
 
 `.codex/hooks.json` は変えない。Codex は hook の宣言が変わるたびに、人の信頼（`/hooks`）をやり直させるため。
 Codex には WorktreeCreate のフックが無いので、worktree は `pnpm wt:new` で作る（Codex アプリの worktree 機能では `.env`・ポート・database が揃わない）。
+
+## 画面確認のブラウザ（Playwright MCP）
+
+エージェントが画面を開いて確かめるブラウザは Playwright MCP 1つで、設定はリポジトリに置いてある。
+
+| ファイル                           | 中身                                                                                                             |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `.claude/playwright-mcp.json`      | headless（`chromium-headless-shell`）・言語と時刻帯（`ja-JP`・`Asia/Tokyo`）                                     |
+| `.mcp.json` / `.codex/config.toml` | 起動コマンド（版を固定・作業ツリーの根の設定ファイルを読む・画像を会話に入れない）。同じであることはテストが見る |
+| `.claude/settings.json`            | `.mcp.json` の `playwright` の承認と、プラグイン版を切る設定（二重に立てない）                                   |
+
+- **headless に固定する**のは、MCP の既定（headed）では窓が人の作業の前面に出るため。手元のユーザー設定に頼ると、別の PC で clone したときに既定で立つ。
+- 起動の前に `$HOME` へ移るのは、リポジトリの Node の版指定を MCP の起動に効かせないため。
+- 目で見たいときは、その人の手元だけに `claude mcp add -s local playwright …` で headed の登録を足す（local がリポジトリの設定に勝つ。消せば戻る）。リポジトリの設定は変えない。
+- 効くのは MCP が次に立ち上がったとき（新しいセッション）から。Codex がリポジトリの設定を読むのは、人がフォルダを信頼したときだけ。
+- `codex exec` の sandbox の中では Chromium が起動できず、Codex が代わりに Firefox・WebKit を試して OS のクラッシュの画面を人の前に出すことがある。sandbox の中の Codex にはブラウザと HTTP サーバーを起動させず、画面確認は呼び出し元が行う（skill `delegate` と `.codex/config.toml` の指示）。
 
 ## 出し先（Claude か Codex か）
 
