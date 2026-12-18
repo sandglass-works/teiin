@@ -66,7 +66,7 @@ jobs:
 
       # Gradle と、toolchain（backend/build.gradle.kts の Java 25）が取ってくる JDK を持ち越す。
       # Gradle を起こす Java はランナーに入っているもの（17 以上）を使い、版は toolchain が決める（setup-java を使わない）。
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           # 既定では main 以外で読むだけになるが、このワークフローは PR とキューでしか回らないので書かせる。
           cache-read-only: false
