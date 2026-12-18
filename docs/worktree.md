@@ -53,7 +53,7 @@ Docker が動いていて `down` が失敗したときは再試行できるよ�
 
 マージ済みの PR の worktree とブランチを、必ず通る操作のついでに片づける（定期実行にはしない）。
 
-- 本体のクローンで `git pull` した後（`.husky/post-merge` が裏で流す。結果は `.git/wt-prune.log`）
+- 本体のクローンで `git pull` した後（`.husky/post-merge` が裏で流す。結果は `.git/wt-prune.log`）。rebase の pull で、本体に push していないコミットがあると git は post-merge を呼ばないので、`.husky/post-rewrite`（引数が `rebase` のときだけ）からも同じものを流す
 - `pnpm wt:new` で新しいブランチを作る直前
 
 消すのは、PR が MERGED・手元の先頭が PR の head の祖先（手元のコミットがすべて PR に入っている）・origin にブランチが残っていればその先頭も PR の head の祖先・中でプロセスが動いていない・未コミットの変更も追跡外のファイルも無い、を全部満たすものだけ。

@@ -18,5 +18,11 @@ developer_instructions = '''
   - `Agent` / `Explore`（サブエージェント）→ Codex のサブエージェント。使えなければ自分で調べる。skill `delegate` の「Codex へ出す」は、Codex 自身が読んでいるときは入れ子にせず Codex のサブエージェントを使う。
   - `run_in_background` → 終わらないコマンド（dev サーバーなど）は裏で立てて、終わったら自分の分だけ止める。
 - `.claude/settings.json` の deny / ask と hook は Codex にも効かせてある。止められたら回避策を探さず、理由に従う（必要なら人に頼む）。
+- `codex exec` の sandbox の中で動いているなら、ブラウザ（Playwright の Chromium・Firefox・WebKit、Safari、`open`）と HTTP サーバーを起動しない・別のブラウザで試さない・sandbox の外で動かす権限も求めない（Chromium が起動できず、代わりのブラウザが OS のクラッシュの画面を人の前に出す）。画面の確認は呼び出し元がするので、報告に「ブラウザ確認: 未実施」と書く。
 - `.claude/rules/*.md`（触るパスごとの規約）は hook がファイルを触った時点で載せる。編集するファイルの規約がまだ載っていなければ、そのパスに当たる `paths:` を持つ規約を自分で開いて読む。
 '''
+
+# 画面確認のブラウザ。起動コマンドと版は .mcp.json（Claude Code）と揃える（突き合わせはテスト）。理由は docs/agents.md。
+[mcp_servers.playwright]
+command = "/bin/sh"
+args = ["-c", "r=$(git rev-parse --show-toplevel) || exit 1; cd \"$HOME\" && exec npx -y @playwright/mcp@0.0.83 --config \"$r/.claude/playwright-mcp.json\" --image-responses omit"]

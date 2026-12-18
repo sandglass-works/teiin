@@ -1,5 +1,5 @@
 /**
- * タスクごとの git worktree の作る・消す仕掛け（scripts/worktree/・scripts/dev-stop.sh・.husky/post-merge）を固定する。
+ * タスクごとの git worktree の作る・消す仕掛け（scripts/worktree/・scripts/dev-stop.sh・.husky/post-merge・.husky/post-rewrite）を固定する。
  *
  * **このリポジトリ自身には当てない。** 毎回、一時ディレクトリに git リポジトリと worktree を作り、cwd をそこに固定する
  * （判定を間違えたスクリプトが、テストを走らせている worktree を消すのを防ぐ）。
@@ -32,6 +32,7 @@ const REMOVE = join(REPO_ROOT, "scripts/worktree/remove.sh");
 const PRUNE = join(REPO_ROOT, "scripts/worktree/prune.sh");
 const DEV_STOP = join(REPO_ROOT, "scripts/dev-stop.sh");
 const POST_MERGE = join(REPO_ROOT, ".husky/post-merge");
+const POST_REWRITE = join(REPO_ROOT, ".husky/post-rewrite");
 const NO_DB = { WT_DB_CONTAINER: "wt_fixture_container_absent" };
 /** スクリプトは中で lsof（全プロセスの走査）と sleep を使うので、ほかのテストより長く待つ。 */
 const SCRIPT_TIMEOUT = 20_000;
@@ -907,6 +908,85 @@ describe("post-merge", () => {
       });
       expect(hook(main, { SHELL: userShell }).status).toBe(0);
       expect(await waitFor(main, "gh=")).toContain("gh=from-user-shell");
+    },
+    TEST_TIMEOUT,
+  );
+});
+
+describe("post-rewrite", () => {
+  const hook = (cwd: string, arg: string) =>
+    inDir(cwd, "sh", ["-ec", 'trap wait EXIT; . "$0" "$1"', POST_REWRITE, arg], { CI: "", SKIP_WT_PRUNE: "" });
+  const log = (main: string) => join(main, ".git", "wt-prune.log");
+  const stubPrune = (main: string) => {
+    mkdirSync(join(main, "scripts", "worktree"), { recursive: true });
+    writeFileSync(join(main, "scripts", "worktree", "prune.sh"), "echo prune-ran\n");
+  };
+
+  async function waitFor(main: string, text: string): Promise<string> {
+    for (let i = 0; i < 100; i++) {
+      const s = existsSync(log(main)) ? readFileSync(log(main), "utf8") : "";
+      if (s.includes(text)) return s;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return existsSync(log(main)) ? readFileSync(log(main), "utf8") : "";
+  }
+
+  it(
+    "amend では何もしない",
+    ({ repo: { main } }) => {
+      stubPrune(main);
+      expect(hook(main, "amend").status).toBe(0);
+      expect(existsSync(log(main))).toBe(false);
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    "worktree の中の rebase では何もしない",
+    ({ repo: { main, wt } }) => {
+      expect(hook(wt, "rebase").status).toBe(0);
+      expect(existsSync(log(main))).toBe(false);
+    },
+    TEST_TIMEOUT,
+  );
+
+  it(
+    "本体に push していないコミットがあるまま rebase で pull しても片づけが走る（post-merge は呼ばれない）",
+    async ({ root, repo: { main } }) => {
+      const id = ["-c", "user.name=t", "-c", "user.email=t@localhost"];
+      const origin = join(root, "origin.git");
+      execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin], { env: childEnv(), timeout: SCRIPT_TIMEOUT });
+      git(main, "remote", "add", "origin", origin);
+      git(main, "push", "-q", "origin", "main");
+      // 別の人が main へ1つ入れる。
+      const other = join(root, "other");
+      execFileSync("git", ["clone", "-q", origin, other], { env: childEnv(), timeout: SCRIPT_TIMEOUT });
+      writeFileSync(join(other, "theirs.txt"), "x\n");
+      git(other, "add", ".");
+      git(other, ...id, "commit", "-q", "-m", "theirs");
+      git(other, "push", "-q", "origin", "main");
+      // 本体には push していないコミットがある。
+      writeFileSync(join(main, "mine.txt"), "x\n");
+      git(main, "add", "mine.txt");
+      git(main, ...id, "commit", "-q", "-m", "mine");
+      stubPrune(main);
+      // husky の中継の代わり（git はフックを直に起こすので、実行ビットのある入口から .husky の本体へ渡す）。
+      const hooks = join(root, "hooks");
+      mkdirSync(hooks);
+      writeFileSync(join(hooks, "post-rewrite"), `#!/bin/sh\nexec sh -e "${POST_REWRITE}" "$@"\n`, { mode: 0o755 });
+      writeFileSync(join(hooks, "post-merge"), `#!/bin/sh\necho post-merge-called >> "${root}/called"\n`, {
+        mode: 0o755,
+      });
+      const r = inDir(
+        main,
+        "git",
+        [...id, "-c", `core.hooksPath=${hooks}`, "-c", "pull.rebase=true", "pull", "-q", "origin", "main"],
+        { CI: "", SKIP_WT_PRUNE: "" },
+      );
+      expect(r.status, r.stderr).toBe(0);
+      expect(existsSync(join(main, "theirs.txt"))).toBe(true);
+      expect(existsSync(join(root, "called"))).toBe(false);
+      expect(await waitFor(main, "prune-ran")).toContain("prune-ran");
     },
     TEST_TIMEOUT,
   );

@@ -26,6 +26,7 @@ const EXTENSIONS = {
   md: /\.md$/,
   sh: /\.sh$/,
   yml: /\.ya?ml$/,
+  java: /\.java$/,
 } as const;
 
 export interface ScanOptions {

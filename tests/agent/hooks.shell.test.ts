@@ -34,6 +34,18 @@ describe("入口（run.sh → pre-tool-use.ts）", () => {
     expect(runHook(input)).toEqual({ stdout: "", status: 0 });
   });
 
+  it("メモリへ書くときは置き場の確かめを載せ、止めない", () => {
+    const { stdout, status } = runHook({
+      tool_name: "Write",
+      tool_input: { file_path: `${tmpdir()}/.claude/projects/-x/memory/rule.md` },
+      cwd: ROOT,
+    });
+    expect(status).toBe(0);
+    const out = hookOutput(stdout).hookSpecificOutput;
+    expect(out?.additionalContext).toContain("claude-config");
+    expect(out?.permissionDecision).toBeUndefined();
+  });
+
   it("Write で規約の paths に当たると、その規約を載せる", () => {
     const { stdout } = runHook({
       tool_name: "Write",
