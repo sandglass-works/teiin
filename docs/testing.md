@@ -45,7 +45,7 @@
 
 ## 決めたこと
 
-- **型検査は TypeScript 7.0。** typescript-eslint と走査テストは構文木を扱うために TypeScript 6 の JS API を使う。
+- **型検査は TypeScript 7.1。** typescript-eslint と走査テストは構文木を扱うために TypeScript 6 の JS API を使う。
 - **push の前にゲートを回さない。** API のテストに Docker が要り、push のたびに全工程を待つことになる。同じ工程は PR とマージキューの `quality-gate` が必ず回すので、手元の `pnpm gate` は任意にした。commit の前の lint-staged は残す。
 - **lint-staged は `--no-stash` で回す。** 既定では退避を `git stash` に積むが、stash は全 worktree で共有している。
 - **テストのメソッド名は日本語。** Error Prone の UnicodeInCode はテストのコンパイルだけで外している。
