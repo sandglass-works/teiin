@@ -1,6 +1,6 @@
 {
   // リポジトリの道具（エージェントのフック・スクリプト・テスト）の型検査。画面は frontend/ が、API は backend/ が自分で持つ。
-  // TypeScript は 6.0 に留める（7.0 には従来の JS API が無く、typescript-eslint と走査テストの土台が動かない）。
+  // TypeScript は 6.0 に留める（7 系には従来の JS API が無く、typescript-eslint と走査テストの土台が動かない）。
   "compilerOptions": {
     "target": "ES2023",
     "lib": ["ES2023"],
